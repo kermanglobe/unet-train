@@ -178,9 +178,10 @@ if __name__ == "__main__":
                             intersections += intersection.sum(0)
                             unions += union.sum(0)
 
-                    val_loss = val_loss.detach() * inv_val_size
+                    val_loss = (val_loss.detach() * inv_val_size).item()
                     iou_total = metrics.iou(intersections, unions)
-                    avg_iou = iou_total.mean()
+                    avg_iou = iou_total.mean().item()
+                    iot_total = iot_total.detach().cpu().tolist()
 
                     val_loss_history.append(val_loss)
                     iou_score_history.append(avg_iou)
@@ -204,5 +205,5 @@ if __name__ == "__main__":
                     "perclass_iou_history": perclass_iou_history
                 }
 
-                with open(f"report_{gamma}_{beta}_fold_{fold + 1}_unetpp.json", "w", encoding="utf-8") as f:
+                with open(f"report_{gamma}_{beta}_fold_{fold + 1}_unetpp.json", "w", indent=2, encoding="utf-8") as f:
                     json.dump(report, f, ensure_ascii=False)
