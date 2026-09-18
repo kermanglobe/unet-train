@@ -1,5 +1,5 @@
 import torch
-import torch.functional as F
+import torch.nn.functional as F
 
 def iou_score(pred, target):
     _, c, _, _ = pred.shape

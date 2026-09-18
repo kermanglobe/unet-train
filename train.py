@@ -21,8 +21,8 @@ if __name__ == "__main__":
     )
 
     parser.add_argument('--compile', action='store_true', help='compiles PyTorch kernels')
-    parser.add_argument('images', required=True, help='images directory')
-    parser.add_argument('masks', required=True, help='masks directory')
+    parser.add_argument('images', help='images directory')
+    parser.add_argument('masks', help='masks directory')
 
     args = parser.parse_args()
     to_compile = args.compile
