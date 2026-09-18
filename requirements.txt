@@ -1,4 +1,3 @@
-albumentations
 numpy
 scikit-learn
 opencv-python
