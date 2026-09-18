@@ -63,8 +63,9 @@ if __name__ == "__main__":
 
     if to_compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)
-        metrics.iou_score = torch.compile(metrics.iou_score)
-        metrics.iou_soft_score = torch.compile(metrics.iou_soft_score)
+        metrics.intersection_union = torch.compile(metrics.intersection_union)
+        metrics.intersect_union_soft = torch.compile(metrics.intersect_union_soft)
+        metrics.iou = torch.compile(metrics.iou)
 
     for gamma in [0.0, 0.25, 0.5, 0.75]:
         for beta in [0.1, 0.25, 0.5, 0.75]:
