@@ -11,6 +11,7 @@ import torch
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
+import os
 import json
 import argparse
 
@@ -21,6 +22,8 @@ if __name__ == "__main__":
     )
 
     parser.add_argument('--compile', action='store_true', help='compiles PyTorch kernels')
+    parser.add_argument('--batch', default=2, type=int, help='batch size')
+    parser.add_argument('--epochs', default=75, type=int, help='epochs limit')
     parser.add_argument('images', help='images directory')
     parser.add_argument('masks', help='masks directory')
 
@@ -28,6 +31,8 @@ if __name__ == "__main__":
     to_compile = args.compile
     image_paths = args.images
     mask_paths = args.masks
+    batch_size = args.batch
+    num_epochs = args.epochs
 
     torch.backends.cudnn.benchmark = True
     
@@ -52,7 +57,7 @@ if __name__ == "__main__":
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Will use {device}")
 
-    num_epochs = 75
+    cpu_count = os.cpu_count()
 
     if to_compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)
@@ -101,8 +106,8 @@ if __name__ == "__main__":
                     indexes=test_idx
                 )
                     
-                train_loader = DataLoader(train_dataset, batch_size=4, shuffle=True, num_workers=6, pin_memory=True, persistent_workers=True, prefetch_factor=2)
-                val_loader = DataLoader(val_dataset, batch_size=4, shuffle=False, num_workers=6)
+                train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=cpu_count, pin_memory=True, persistent_workers=True, prefetch_factor=2)
+                val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=cpu_count)
 
                 best_iou = 0.0
 
