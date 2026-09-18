@@ -24,6 +24,7 @@ if __name__ == "__main__":
     parser.add_argument('--compile', action='store_true', help='compiles PyTorch kernels')
     parser.add_argument('--batch', default=2, type=int, help='batch size')
     parser.add_argument('--epochs', default=75, type=int, help='epochs limit')
+    parser.add_argument('--ignore', default=-1, type=int, help='class index to ignore')
     parser.add_argument('images', help='images directory')
     parser.add_argument('masks', help='masks directory')
 
@@ -33,6 +34,7 @@ if __name__ == "__main__":
     mask_paths = args.masks
     batch_size = args.batch
     num_epochs = args.epochs
+    ignore_idx = args.ignore
 
     torch.backends.cudnn.benchmark = True
     
@@ -114,6 +116,7 @@ if __name__ == "__main__":
                 train_loss_history = []
                 val_loss_history = []
                 iou_score_history = []
+                perclass_iou_history = []
 
                 supervision_weights = torch.tensor([1.0, 1.0, 1.0]).to(device)
 
@@ -122,46 +125,65 @@ if __name__ == "__main__":
                 for epoch in range(num_epochs):
                     model.train()
                     train_loss = 0.0
+                    inv_train_size = 1.0 / len(train_dataset)
+                    inv_val_size = 1.0 / len(val_dataset)
+                    train_loss = torch.zeros((), device=device)
+                    val_loss = torch.zeros((), device=device)
+                    intersections = torch.zeros(3, device=device)
+                    unions = torch.zeros(3, device=device)
+
                     for images, masks in train_loader:
-                        images, masks = images.to(device), masks.to(device)
+                        images = images.to(device, non_blocking=True)
+                        masks = masks.to(device, non_blocking=True)
                         masks = masks.long()
+
                         optimizer.zero_grad()
                         outputs = model(images)
 
-                        main_loss = metrics.combined_loss(outputs[-1], masks)
+                        batch_cur_sz = images.size(0)
 
-                        aux_loss = torch.stack([w * metrics.combined_loss(out, masks) for (w, out) in zip(supervision_weights, outputs[:-1])])
-                        aux_loss = torch.clamp(aux_loss - gamma, min=0.0)
-                        aux_loss = torch.sum(aux_loss)
+                        main_loss = metrics.combined_loss(outputs[-1], masks, ignore_index=ignore_idx).mean()
+
+                        aux = torch.stack(outputs[:-1], dim=0)
+                        H, N = aux.shape[:2]
+                        masks_flat = masks.unsqueeze(0).expand_as(aux[:, :, 0])
+                        masks_flat = masks_flat.flatten(0, 1)
+                        aux = aux.flatten(0, 1)
+
+                        aux_batch = metrics.combined_loss(aux, masks_flat, ignore_index=ignore_idx).view(H, N)
+                        aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
 
                         loss = main_loss + aux_loss
+                        train_loss += loss.detach() * batch_cur_sz * inv_train_size
+
                         loss.backward()
                         optimizer.step()
-                        train_loss += loss.item() * images.size(0)
                 
-                    train_loss /= len(train_loader.dataset)
-                    train_loss_history.append(train_loss)
+                    train_loss_history.append(train_loss.mean().item())
 
                     supervision_weights = beta * supervision_weights
                 
                     model.eval()
-                    val_loss = 0.0
-                    iou_total = 0.0
                 
                     with torch.no_grad():
                         for images, masks in val_loader:
                             images, masks = images.to(device), masks.to(device).long()
                             outputs = model(images)
                             outputs = outputs[-1]
+
+                            intersection, union = metrics.intersection_union(outputs, masks)
                             
-                            val_loss += metrics.combined_loss(outputs, masks).item() * images.size(0)
-                            iou_total += metrics.iou_score(outputs, masks) * images.size(0)
-                
-                    val_loss = val_loss / len(val_loader.dataset)
-                    avg_iou = (iou_total / len(val_loader.dataset)).item()
+                            val_loss += metrics.combined_loss(outputs, masks, ignore_index=ignore_idx).sum()
+                            intersections += intersection.sum(0)
+                            unions += union.sum(0)
+
+                    val_loss = val_loss.detach() * inv_val_size
+                    iou_total = metrics.iou(intersections, unions)
+                    avg_iou = iou_total.mean()
 
                     val_loss_history.append(val_loss)
                     iou_score_history.append(avg_iou)
+                    perclass_iou_history.append(iou_total)
 
                     scheduler.step(val_loss)
                     current_lr = optimizer.param_groups[0]['lr']
@@ -177,7 +199,8 @@ if __name__ == "__main__":
                     "beta": beta,
                     "train_loss_history": train_loss_history,
                     "val_loss_history": val_loss_history,
-                    "iou_score_history": iou_score_history
+                    "iou_score_history": iou_score_history,
+                    "perclass_iou_history": perclass_iou_history
                 }
 
                 with open(f"report_{gamma}_{beta}_fold_{fold + 1}_unetpp.json", "w", encoding="utf-8") as f:
