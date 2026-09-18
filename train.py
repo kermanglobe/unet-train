@@ -20,9 +20,9 @@ if __name__ == "__main__":
         description="Program for training UNet models for OCT images segmentation"
     )
 
-    parser.add_argument('--compile', action='store_true', help='compiles PyTorch kernels')
     parser.add_argument('images', required=True, help='images directory')
     parser.add_argument('masks', required=True, help='masks directory')
+    parser.add_argument('--compile', action='store_true', help='compiles PyTorch kernels')
 
     args = parser.parse_args()
     to_compile = args.compile
