@@ -59,7 +59,9 @@ if __name__ == "__main__":
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     print(f"Will use {device}")
 
-    cpu_count = os.cpu_count()
+    cpu_count = len(os.sched_getaffinity(0))
+    workers_train = max(1, cpu_count // 2)
+    workers_val = max(1, cpu_count // 2)
 
     if to_compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)
@@ -74,8 +76,8 @@ if __name__ == "__main__":
                 print(f"Fold {fold + 1}")
 
                 model = unet.UnetPP(in_channels=1, num_classes=3).to(device)
-                if to_compile:
-                    model = torch.compile(model)
+                #if to_compile:
+                #    model = torch.compile(model)
 
                 optimizer = optim.Adam(
                     model.parameters(), 
@@ -108,8 +110,24 @@ if __name__ == "__main__":
                     indexes=test_idx
                 )
                     
-                train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=cpu_count, pin_memory=True, persistent_workers=True, prefetch_factor=2)
-                val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=cpu_count)
+                train_loader = DataLoader(
+                    train_dataset, 
+                    batch_size=batch_size, 
+                    shuffle=True, 
+                    num_workers=workers_train, 
+                    pin_memory=True, 
+                    persistent_workers=True, 
+                    prefetch_factor=2
+                )
+                val_loader = DataLoader(
+                    val_dataset, 
+                    batch_size=batch_size, 
+                    shuffle=False, 
+                    num_workers=workers_val, 
+                    pin_memory=True, 
+                    persistent_workers=True, 
+                    prefetch_factor=2
+                )
 
                 best_iou = 0.0
 
