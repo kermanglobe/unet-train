@@ -14,7 +14,6 @@ class OCTDataset(Dataset):
 
         if indexes is not None:
             self.images = self.images[indexes]
-            self.masks = self.masks[indexes]
 
         self.masks_lut = np.zeros(256, dtype=np.int64)
         self.masks_lut[0] = 0

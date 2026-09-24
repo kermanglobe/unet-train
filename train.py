@@ -15,8 +15,6 @@ import os
 import json
 import argparse
 
-import numpy as np
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         prog="UNet Training Pipeline",
@@ -74,7 +72,7 @@ if __name__ == "__main__":
         for beta in [0.1, 0.25, 0.5, 0.75]:
             print(f"Training for gamma={gamma}, beta={beta}")
 
-            for fold, (train_idx, test_idx) in enumerate(kfold.split(np.arange(len(dataset)))):
+            for fold, (train_idx, test_idx) in enumerate(kfold.split(image_paths)):
                 print(f"Fold {fold + 1}")
 
                 model = unet.UnetPP(in_channels=1, num_classes=3).to(device)
