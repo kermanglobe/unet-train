@@ -2,19 +2,23 @@ import torch
 import torch.nn.functional as F
 
 def intersection_union(pred, target, ignore_index=-1):
-    _, c, _, _ = pred.shape
+    device = pred.device
+    b, c, _, _ = pred.shape
 
-    pred = torch.argmax(pred, dim=1)
-    pred_one_hot = F.one_hot(pred.long(), c).permute(0, 3, 1, 2).float()
-    target_one_hot = F.one_hot(target.long(), c).permute(0, 3, 1, 2).float()
+    valid = (target != ignore_index).to(device)
 
-    valid = (target != ignore_index).unsqueeze(1).to(pred_one_hot.dtype)
-    pred_one_hot = pred_one_hot * valid
-    target_one_hot = target_one_hot * valid
+    selected = pred.argmax(dim=1).to(device)
+    selected = selected[valid]
+    target = target[valid]
 
-    intersection = torch.sum((pred_one_hot * target_one_hot), dim=(2,3))
-    pred_sum = torch.sum(pred_one_hot, dim=(2,3))
-    target_sum = torch.sum(target_one_hot, dim=(2,3))
+    indices = (target * 3 + selected).to(device)
+    bin_counts = torch.zeros(9, device=device, dtype=torch.int64)
+    bin_counts = bin_counts.scatter_add(0, indices, torch.ones_like(indices, dtype=torch.int64)).to(device)
+    bin_counts = bin_counts.reshape(3, 3)
+
+    intersection = torch.diagonal(bin_counts)
+    pred_sum = torch.einsum('ij->j', bin_counts).to(device)
+    target_sum = torch.einsum('ij->i', bin_counts).to(device)
 
     union = pred_sum + target_sum - intersection
 
