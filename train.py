@@ -183,8 +183,6 @@ if __name__ == "__main__":
                         optimizer.step()
                 
                     train_loss_history.append(train_loss.mean().item())
-
-                    supervision_weights = beta * supervision_weights
                 
                     model.eval()
                 
@@ -192,15 +190,31 @@ if __name__ == "__main__":
                         for images, masks in val_loader:
                             images, masks = images.to(device), masks.to(device).long()
                             outputs = model(images)
-                            outputs = outputs[-1]
 
-                            intersection, union = metrics.intersection_union(outputs, masks)
+                            batch_cur_sz = images.size(0)
+
+                            main_loss = metrics.combined_loss(outputs[-1], masks, ignore_index=ignore_idx).mean()
+
+                            aux = torch.stack(outputs[:-1], dim=0)
+                            H, N = aux.shape[:2]
+                            masks_flat = masks.unsqueeze(0).expand_as(aux[:, :, 0])
+                            masks_flat = masks_flat.flatten(0, 1)
+                            aux = aux.flatten(0, 1)
+
+                            aux_batch = metrics.combined_loss(aux, masks_flat, ignore_index=ignore_idx).view(H, N)
+                            aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
+
+                            loss = main_loss + aux_loss
+                            val_loss += loss.detach() * batch_cur_sz * inv_val_size
+
+                            intersection, union = metrics.intersection_union(outputs[-1], masks)
                             
-                            val_loss += metrics.combined_loss(outputs, masks, ignore_index=ignore_idx).sum()
-                            intersections += intersection.sum(0)
-                            unions += union.sum(0)
+                            intersections += intersection
+                            unions += union
 
-                    val_loss = (val_loss.detach() * inv_val_size).item()
+                    supervision_weights = beta * supervision_weights
+
+                    val_loss = val_loss.item()
                     iou_total = metrics.iou(intersections, unions)
                     avg_iou = iou_total.mean().item()
                     iou_total = iou_total.detach().cpu().tolist()
