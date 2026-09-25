@@ -71,13 +71,12 @@ if __name__ == "__main__":
         metrics.iou = torch.compile(metrics.iou)
 
     kfold = KFold(n_splits=5, shuffle=True)
-    kfold_splits = kfold.split(np.arange(num_samples))
 
     for gamma in [0.0, 0.25, 0.5, 0.75]:
         for beta in [0.1, 0.25, 0.5, 0.75]:
             print(f"Training for gamma={gamma}, beta={beta}")
 
-            for fold, (train_idx, test_idx) in enumerate(kfold_splits):
+            for fold, (train_idx, test_idx) in enumerate(kfold.split(np.arange(num_samples))):
                 print(f"Fold {fold + 1}")
 
                 model = unet.UnetPP(in_channels=1, num_classes=3).to(device)
