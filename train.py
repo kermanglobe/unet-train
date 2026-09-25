@@ -56,7 +56,9 @@ if __name__ == "__main__":
     ])
 
     print("Identifying device...")
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    cuda = torch.cuda.is_available()
+    device_type = 'cuda' if cuda else 'cpu'
+    device = torch.device(device_type)
     print(f"Will use {device}")
 
     cpu_count = len(os.sched_getaffinity(0))
@@ -71,6 +73,8 @@ if __name__ == "__main__":
         metrics.iou = torch.compile(metrics.iou)
 
     kfold = KFold(n_splits=5, shuffle=True)
+
+    scaler = torch.amp.GradScaler(device, enabled=cuda)
 
     for gamma in [0.0, 0.25, 0.5, 0.75]:
         for beta in [0.1, 0.25, 0.5, 0.75]:
@@ -160,37 +164,11 @@ if __name__ == "__main__":
                         masks = masks.long()
 
                         optimizer.zero_grad()
-                        outputs = model(images)
 
                         batch_cur_sz = images.size(0)
 
-                        main_loss = metrics.combined_loss(outputs[-1], masks, ignore_index=ignore_idx).mean()
-
-                        aux = torch.stack(outputs[:-1], dim=0)
-                        H, N = aux.shape[:2]
-                        masks_flat = masks.unsqueeze(0).expand_as(aux[:, :, 0])
-                        masks_flat = masks_flat.flatten(0, 1)
-                        aux = aux.flatten(0, 1)
-
-                        aux_batch = metrics.combined_loss(aux, masks_flat, ignore_index=ignore_idx).view(H, N)
-                        aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
-
-                        loss = main_loss + aux_loss
-                        train_loss += loss.detach() * batch_cur_sz * inv_train_size
-
-                        loss.backward()
-                        optimizer.step()
-                
-                    train_loss_history.append(train_loss.mean().item())
-                
-                    model.eval()
-                
-                    with torch.no_grad():
-                        for images, masks in val_loader:
-                            images, masks = images.to(device), masks.to(device).long()
+                        with torch.autocast(device_type=device_type, enabled=cuda):
                             outputs = model(images)
-
-                            batch_cur_sz = images.size(0)
 
                             main_loss = metrics.combined_loss(outputs[-1], masks, ignore_index=ignore_idx).mean()
 
@@ -204,7 +182,38 @@ if __name__ == "__main__":
                             aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
 
                             loss = main_loss + aux_loss
-                            val_loss += loss.detach() * batch_cur_sz * inv_val_size
+                            train_loss += loss.detach() * batch_cur_sz * inv_train_size
+
+                        scaler.scale(loss).backward()
+                        scaler.step(optimizer)
+                        scaler.update()
+                
+                    train_loss_history.append(train_loss.mean().item())
+                
+                    model.eval()
+                
+                    with torch.no_grad():
+                        for images, masks in val_loader:
+                            images, masks = images.to(device), masks.to(device).long()
+
+                            batch_cur_sz = images.size(0)
+
+                            with torch.autocast(device_type=device_type, enabled=cuda):
+                                outputs = model(images)
+
+                                main_loss = metrics.combined_loss(outputs[-1], masks, ignore_index=ignore_idx).mean()
+
+                                aux = torch.stack(outputs[:-1], dim=0)
+                                H, N = aux.shape[:2]
+                                masks_flat = masks.unsqueeze(0).expand_as(aux[:, :, 0])
+                                masks_flat = masks_flat.flatten(0, 1)
+                                aux = aux.flatten(0, 1)
+
+                                aux_batch = metrics.combined_loss(aux, masks_flat, ignore_index=ignore_idx).view(H, N)
+                                aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
+
+                                loss = main_loss + aux_loss
+                                val_loss += loss.detach() * batch_cur_sz * inv_val_size
 
                             intersection, union = metrics.intersection_union(outputs[-1], masks)
                             
