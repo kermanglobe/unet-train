@@ -1,9 +1,8 @@
 import torch
 import torch.nn.functional as F
 
-def intersection_union(pred, target, ignore_index=-1):
+def confusion_matrix(pred, target, ignore_index=-1):
     device = pred.device
-    b, c, _, _ = pred.shape
 
     valid = (target != ignore_index).to(device)
 
@@ -16,16 +15,7 @@ def intersection_union(pred, target, ignore_index=-1):
     bin_counts = bin_counts.scatter_add(0, indices, torch.ones_like(indices, dtype=torch.int64)).to(device)
     bin_counts = bin_counts.reshape(3, 3)
 
-    intersection = torch.diagonal(bin_counts)
-    pred_sum = torch.einsum('ij->j', bin_counts).to(device)
-    target_sum = torch.einsum('ij->i', bin_counts).to(device)
-
-    union = pred_sum + target_sum - intersection
-
-    return intersection, union
-
-def iou(intersection, union, smooth=1e-7):
-    return (intersection + smooth) / (union + smooth)
+    return bin_counts
 
 def combined_loss(pred, target, smooth=1e-7, ignore_index=-1):
     device = pred.device

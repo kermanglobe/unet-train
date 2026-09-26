@@ -141,8 +141,7 @@ if __name__ == "__main__":
 
                 train_loss_history = []
                 val_loss_history = []
-                iou_score_history = []
-                perclass_iou_history = []
+                confusion_matrix_history = []
 
                 supervision_weights = torch.tensor([1.0, 1.0, 1.0]).to(device)
 
@@ -155,8 +154,7 @@ if __name__ == "__main__":
                     inv_val_size = 1.0 / len(val_dataset)
                     train_loss = torch.zeros((), device=device)
                     val_loss = torch.zeros((), device=device)
-                    intersections = torch.zeros(3, device=device)
-                    unions = torch.zeros(3, device=device)
+                    confusion_matrix = torch.zeros((3, 3), device=device)
 
                     for images, masks in train_loader:
                         images = images.to(device, non_blocking=True)
@@ -215,38 +213,29 @@ if __name__ == "__main__":
                                 loss = main_loss + aux_loss
                                 val_loss += loss.detach() * batch_cur_sz * inv_val_size
 
-                            intersection, union = metrics.intersection_union(outputs[-1], masks)
-                            
-                            intersections += intersection
-                            unions += union
+                            confusion_matrix += metrics.confusion_matrix(outputs[-1], masks)
 
                     supervision_weights = beta * supervision_weights
 
                     val_loss = val_loss.item()
-                    iou_total = metrics.iou(intersections, unions)
-                    avg_iou = iou_total.mean().item()
-                    iou_total = iou_total.detach().cpu().tolist()
+                    confusion_matrix = confusion_matrix.item()
 
                     val_loss_history.append(val_loss)
-                    iou_score_history.append(avg_iou)
-                    perclass_iou_history.append(iou_total)
+                    confusion_matrix_history.append(confusion_matrix)
 
                     scheduler.step(val_loss)
                     current_lr = optimizer.param_groups[0]['lr']
                 
-                    print(f"Epoch {epoch+1}/{num_epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, Val IoU: {avg_iou:.4f}, LR: {current_lr:.2e}")
+                    print(f"Epoch {epoch+1}/{num_epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {current_lr:.2e}")
                 
-                    if avg_iou > best_iou:
-                        best_iou = avg_iou
-                        torch.save(model.state_dict(), f'best_unetpp_{gamma}_{beta}.pth')
+                torch.save(model.state_dict(), f'best_unetpp_{gamma}_{beta}.pth')
 
                 report = {
                     "gamma": gamma,
                     "beta": beta,
                     "train_loss_history": train_loss_history,
                     "val_loss_history": val_loss_history,
-                    "iou_score_history": iou_score_history,
-                    "perclass_iou_history": perclass_iou_history
+                    "confusion_matrix_history": confusion_matrix_history,
                 }
 
                 with open(f"report_{gamma}_{beta}_fold_{fold + 1}_unetpp.json", "w", encoding="utf-8") as f:
