@@ -69,8 +69,7 @@ if __name__ == "__main__":
 
     if to_compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)
-        metrics.intersection_union = torch.compile(metrics.intersection_union)
-        metrics.iou = torch.compile(metrics.iou)
+        metrics.confusion_matrix = torch.compile(metrics.confusion_matrix)
 
     kfold = KFold(n_splits=5, shuffle=True)
 
@@ -218,7 +217,7 @@ if __name__ == "__main__":
                     supervision_weights = beta * supervision_weights
 
                     val_loss = val_loss.item()
-                    confusion_matrix = confusion_matrix.item()
+                    confusion_matrix = confusion_matrix.cpu().tolist()
 
                     val_loss_history.append(val_loss)
                     confusion_matrix_history.append(confusion_matrix)
