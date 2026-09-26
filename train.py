@@ -69,7 +69,8 @@ if __name__ == "__main__":
 
     if to_compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)
-        metrics.confusion_matrix = torch.compile(metrics.confusion_matrix)
+        metrics.intersection_union = torch.compile(metrics.intersection_union)
+        metrics.iou = torch.compile(metrics.iou)
 
     kfold = KFold(n_splits=5, shuffle=True)
 
