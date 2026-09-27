@@ -153,7 +153,7 @@ if __name__ == "__main__":
                     inv_val_size = 1.0 / len(val_dataset)
                     train_loss = torch.zeros((), device=device)
                     val_loss = torch.zeros((), device=device)
-                    confusion_matrix = torch.zeros((3, 3), device=device)
+                    confusion_matrix = torch.zeros((3, 3), device=device, dtype=torch.int64)
 
                     for images, masks in train_loader:
                         images = images.to(device, non_blocking=True)
