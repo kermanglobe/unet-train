@@ -21,6 +21,18 @@ def create_filename(model_type, **params):
 def save_model(model : torch.nn.Module, output_path, save_name):
     output_path = Path(output_path)
     output_path.mkdir(parents=True, exist_ok=True)
+    
+    save_name_path = Path(save_name)
+    stem = save_name_path.stem
+    suffix = save_name_path.suffix
+    
+    savepath = output_path / save_name
+    counter = 1
+    
+    while savepath.exists():
+        savepath = output_path / f"{stem}_{counter}{suffix}"
+        counter += 1
+
     savepath = output_path / save_name
     torch.save(model.state_dict(), savepath)
 

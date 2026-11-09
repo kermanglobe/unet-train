@@ -51,6 +51,13 @@ class RuntimeConfig(pydantic.BaseModel):
     def use_kfold(self) -> bool:
         return self.n_folds > 1
 
+    @pydantic.field_validator("image_path", "mask_path", "output_path", mode="before")
+    @classmethod
+    def expand_user(cls, v):
+        if isinstance(v, (str, Path)):
+            return os.path.expanduser(str(v))
+        return v
+
     @pydantic.field_validator("supervision_weights", mode="before")
     @classmethod
     def parse_weights(cls, v):
