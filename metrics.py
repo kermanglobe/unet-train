@@ -1,6 +1,7 @@
 import torch
 import torch.nn.functional as F
 
+
 def confusion_matrix(pred, target, ignore_index=-1):
     device = pred.device
 
@@ -47,3 +48,26 @@ def combined_loss(pred, target, smooth=1e-7, ignore_index=-1):
     iou_loss = (1.0 - iou_loss).mean(dim=1)
 
     return ce + iou_loss
+
+def compute_train_loss_unet(outputs, masks, *, ignore_idx: int):
+    loss = combined_loss(outputs, masks, ignore_index=ignore_idx).mean()
+    return loss
+
+def compute_train_loss_unetpp(outputs, masks, *, ignore_idx: int, supervision_weights: torch.Tensor, gamma: float):
+    main_output = outputs['main']
+    aux_output = outputs['aux']
+    
+    main_loss = combined_loss(main_output, masks, ignore_index=ignore_idx).mean()
+    
+    aux = torch.stack(aux_output, dim=0)
+    H, N = aux.shape[:2]
+    masks_flat = masks.unsqueeze(0).expand_as(aux[:, :, 0])
+    masks_flat = masks_flat.flatten(0, 1)
+    aux = aux.flatten(0, 1)
+    
+    aux_batch = combined_loss(aux, masks_flat, ignore_index=ignore_idx).view(H, N)
+    aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
+    
+    loss = main_loss + aux_loss
+
+    return loss
