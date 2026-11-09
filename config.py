@@ -1,0 +1,129 @@
+import os
+from collections.abc import Iterator
+from itertools import product
+from pathlib import Path
+from typing import Annotated
+
+import pydantic
+import torch
+import unet
+
+NonNegativeFloat = Annotated[float, pydantic.Field(ge=0.0)]
+
+def default_workers() -> int:
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except AttributeError:
+        cpus = os.cpu_count() or 1
+    return max(1, cpus // 2)
+
+class RuntimeConfig(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(arbitrary_types_allowed=True, extra='forbid')
+
+    image_path: pydantic.DirectoryPath
+    mask_path: pydantic.DirectoryPath
+    output_path: Path
+
+    key_scheme: list[int]
+
+    batch_size: int = pydantic.Field(default=1, gt=0)
+    num_epochs: int = pydantic.Field(default=10, gt=0)
+    n_folds: int = pydantic.Field(default=1, gt=0)
+    workers_train: int = pydantic.Field(default_factory=default_workers, gt=0)
+    workers_val: int = pydantic.Field(default_factory=default_workers, gt=0)
+
+    grid: bool = False
+    compile: bool = False
+    unicode: bool = False
+
+    model_type: str
+    in_channels: int = pydantic.Field(default=1, gt=0)
+    num_channels: int = pydantic.Field(default=2, gt=0)
+
+    ignore_idx: int | list[int] = -1
+    supervision_weights: torch.Tensor | list[float] | list[torch.Tensor] | list[list[float]] = pydantic.Field(
+        default_factory=lambda: torch.tensor([1., 1., 1.])
+    )
+    gamma: float | list[NonNegativeFloat] = 0.0
+    beta: float | list[NonNegativeFloat] = 0.0
+
+    @property
+    def use_kfold(self) -> bool:
+        return self.n_folds > 1
+
+    @pydantic.field_validator("supervision_weights", mode="before")
+    @classmethod
+    def parse_weights(cls, v):
+        if isinstance(v, list) and v and isinstance(v[0], (int, float)):
+            return torch.tensor(v, dtype=torch.float32)
+
+        if isinstance(v, list) and v and isinstance(v[0], list):
+            return [torch.tensor(item, dtype=torch.float32) for item in v]
+
+        return v
+
+    @pydantic.model_validator(mode="after")
+    def validate_grid_fields(self) -> "RuntimeConfig":
+        grid_fields = ("ignore_idx", "supervision_weights", "gamma", "beta")
+
+        if not self.grid:
+            for field in grid_fields:
+                if isinstance(getattr(self, field), list):
+                    raise TypeError(f"grid was set False, but {field} was set as list")
+
+        return self
+
+    def generate_grid(self) -> Iterator["RuntimeConfig"]:
+        if not self.grid:
+            yield self
+            return
+
+        ignore_idx_list = self.ignore_idx if isinstance(self.ignore_idx, list) else [self.ignore_idx]
+        s_weights_list = self.supervision_weights if isinstance(self.supervision_weights, list) else [self.supervision_weights]
+        gamma_list = self.gamma if isinstance(self.gamma, list) else [self.gamma]
+        beta_list = self.beta if isinstance(self.beta, list) else [self.beta]
+
+        for idx, w, g, b in product(ignore_idx_list, s_weights_list, gamma_list, beta_list):
+            yield self.model_copy(
+                update={
+                    "grid": False,
+                    "supervision_weights": w,
+                    "ignore_idx": idx,
+                    "gamma": g,
+                    "beta": b
+                }
+            )
+
+    @pydantic.field_validator("model_type")
+    @classmethod
+    def validate_model_types(cls, v: str) -> str:
+        if v not in unet.MODELS:
+            raise ValueError(f"Model {v} is not supported")
+        return v
+
+    @pydantic.field_validator("key_scheme")
+    @classmethod
+    def validate_key_scheme(cls, v: list[int]) -> list[int]:
+        if not all(0 <= x <= 255 for x in v):
+            raise ValueError("All elements in key scheme must be in range [0; 255]")
+        return v
+
+    @pydantic.field_validator("output_path")
+    @classmethod
+    def validate_output_path(cls, v: Path) -> Path:
+        if v.exists():
+            if not v.is_dir():
+                raise ValueError(f"{v} is not a directory")
+            return v
+
+        parent = v.parent
+        if not (parent.exists() or os.access(parent, os.W_OK)):
+            raise ValueError(f"Cannot create directory {v}")
+
+        return v
+
+    @pydantic.model_validator(mode='after')
+    def check_key_scheme_lenght(self) -> "RuntimeConfig":
+        if len(self.key_scheme) != self.num_channels:
+            raise ValueError("Invalid lengths for key_scheme and num_channels. Check that they are equal.")
+        return self
