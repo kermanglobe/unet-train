@@ -52,5 +52,19 @@ def save_report(train_loss_history, val_loss_history, confusion_matrix_history, 
 
     report.update({k: to_jsonable(v) for k, v in params.items()})
 
-    with open(f"{filename}.json", "w", encoding="utf-8") as f:
+    base_path = Path(f"{filename}.json")
+
+    if base_path.exists():
+        counter = 1
+
+        while True:
+            new_path = base_path.with_name(
+                f"{base_path.stem}_{counter}{base_path.suffix}"
+            )
+            if not new_path.exists():
+                base_path = new_path
+                break
+            counter += 1
+
+    with open(base_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
