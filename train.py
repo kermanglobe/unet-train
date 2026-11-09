@@ -4,7 +4,6 @@ import model_utility
 import numpy as np
 import torch
 import unet
-import utility
 from config import RuntimeConfig
 from sklearn.model_selection import KFold, train_test_split
 from torch import optim
@@ -28,7 +27,7 @@ def train_one_epoch(model, data_loader, loss_function, optimizer, scaler, device
 
         with torch.autocast(device_type=device.type):
             outputs = model(images)
-            loss = loss_function(outputs['main'], masks)
+            loss = loss_function(outputs, masks)
             train_loss += loss.detach() * batch_cur_sz * inv_train_size
 
         scaler.scale(loss).backward()
@@ -52,7 +51,7 @@ def val_one_epoch(model, data_loader, loss_function, device):
 
             with torch.autocast(device_type=device.type):
                 outputs = model(images)
-                loss = loss_function(outputs['main'], masks)
+                loss = loss_function(outputs, masks)
                 val_loss += loss.detach() * batch_cur_sz * inv_val_size
 
             confusion_matrix += metrics.confusion_matrix(outputs['main'], masks)
@@ -144,8 +143,8 @@ def normal_run(cfg : RuntimeConfig, device):
 
 def run_grid_search(cfg : RuntimeConfig, device):
     for cur_cfg in cfg.generate_grid():
-        print(f"gamma={cfg.gamma}, beta={cfg.beta}, weights={cfg.supervision_weights}")
+        print(f"gamma={cur_cfg.gamma}, beta={cur_cfg.beta}, weights={cur_cfg.supervision_weights}")
         if not cur_cfg.use_kfold:
-            run_train_test_loop(cfg, device)
+            run_train_test_loop(cur_cfg, device)
         else:
-            run_kfold_loop(cfg, device)
+            run_kfold_loop(cur_cfg, device)

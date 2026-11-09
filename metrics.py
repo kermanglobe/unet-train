@@ -50,7 +50,7 @@ def combined_loss(pred, target, smooth=1e-7, ignore_index=-1):
     return ce + iou_loss
 
 def compute_train_loss_unet(outputs, masks, *, ignore_idx: int):
-    loss = combined_loss(outputs, masks, ignore_index=ignore_idx).mean()
+    loss = combined_loss(outputs['main'], masks, ignore_index=ignore_idx).mean()
     return loss
 
 def compute_train_loss_unetpp(outputs, masks, *, ignore_idx: int, supervision_weights: torch.Tensor, gamma: float):
