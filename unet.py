@@ -114,6 +114,12 @@ class UNetPPLoss(BaseLoss):
             self.supervision_weights.mul_(self.beta)
 
 class BaseModel(nn.Module):
+    def __init__(self, in_channels=1, num_classes=3):
+        super().__init__()
+        
+        self.in_channels = in_channels
+        self.num_classes = num_classes
+
     @classmethod
     def build_loss(cls, **kwargs) -> BaseLoss:
         raise NotImplementedError
@@ -135,7 +141,8 @@ def create_model(cfg : "RuntimeConfig") -> BaseModel:
 @register_model("UNet")
 class UNet(BaseModel):
     def __init__(self, in_channels=1, num_classes=3):
-        super().__init__()
+        super().__init__(in_channels, num_classes)
+
         self.enc1 = DoubleConv(in_channels, 64)
         self.enc2 = DoubleConv(64, 128)
         self.enc3 = DoubleConv(128, 256)
@@ -163,7 +170,7 @@ class UNet(BaseModel):
     def from_config(cls, cfg : "RuntimeConfig") -> "UNet":
         return UNet(
             in_channels=cfg.in_channels,
-            num_classes=cfg.num_channels
+            num_classes=cfg.num_classes
         )
 
     def forward(self, x):
@@ -199,7 +206,7 @@ class UNet(BaseModel):
 @register_model("UNetPP")
 class UNetPP(BaseModel):
     def __init__(self, in_channels=1, num_classes=3):
-        super().__init__()
+        super().__init__(in_channels, num_classes)
 
         # Backbone
         self.x00 = DoubleConv(in_channels, 64)
@@ -249,7 +256,7 @@ class UNetPP(BaseModel):
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPP":
         return UNetPP(
             in_channels=cfg.in_channels,
-            num_classes=cfg.num_channels
+            num_classes=cfg.num_classes
         )
 
     def forward(self, x):

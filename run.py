@@ -1,14 +1,25 @@
 import argparse
+import random
+import secrets
 import sys
 from pathlib import Path
 
 import metrics
+import numpy as np
 import pydantic
 import torch
 import train
 import yaml
 from config import RuntimeConfig
 
+
+def set_seeds(seed: int):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
 
 def main(run_cfg : RuntimeConfig):
     torch.backends.cudnn.benchmark = True
@@ -19,6 +30,12 @@ def main(run_cfg : RuntimeConfig):
     print(f"Will use {device}")
 
     print(f"Workers for train: {run_cfg.workers_train}, workers for validation: {run_cfg.workers_val}")
+
+    if run_cfg.random_state is None:
+        seed = secrets.randbits(32)
+        print(f"Setting seed: {seed}")
+        set_seeds(seed)
+        run_cfg.random_state = seed
 
     if run_cfg.compile:
         metrics.combined_loss = torch.compile(metrics.combined_loss)

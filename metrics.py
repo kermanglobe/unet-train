@@ -4,6 +4,7 @@ import torch.nn.functional as F
 
 def confusion_matrix(pred, target, ignore_index=-1):
     device = pred.device
+    _, c, _, _ = pred.shape
 
     valid = (target != ignore_index).to(device)
 
@@ -11,10 +12,10 @@ def confusion_matrix(pred, target, ignore_index=-1):
     selected = selected[valid]
     target = target[valid]
 
-    indices = (target * 3 + selected).to(device)
-    bin_counts = torch.zeros(9, device=device, dtype=torch.int64)
+    indices = (target * c + selected).to(device)
+    bin_counts = torch.zeros(c * c, device=device, dtype=torch.int64)
     bin_counts = bin_counts.scatter_add(0, indices, torch.ones_like(indices, dtype=torch.int64)).to(device)
-    bin_counts = bin_counts.reshape(3, 3)
+    bin_counts = bin_counts.reshape(c, c)
 
     return bin_counts
 

@@ -1,4 +1,6 @@
 *.pth
+*.err
+*.log
 *.json
 *.yaml
 *.sh

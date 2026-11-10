@@ -9,11 +9,11 @@ from sklearn.model_selection import KFold, train_test_split
 from torch import optim
 
 
-def train_one_epoch(model, data_loader, loss_function, optimizer, scaler, device):
+def train_one_epoch(model : unet.BaseModel, data_loader, loss_function : unet.BaseLoss, optimizer, scaler, device):
     model.train()
 
     train_loss = 0.0
-    inv_train_size = 1.0 / len(data_loader)
+    inv_train_size = 1.0 / len(data_loader.dataset)
     train_loss = torch.zeros((), device=device)
 
     for images, masks in data_loader:
@@ -36,12 +36,13 @@ def train_one_epoch(model, data_loader, loss_function, optimizer, scaler, device
 
     return train_loss
 
-def val_one_epoch(model, data_loader, loss_function, device):
+def val_one_epoch(model : unet.BaseModel, data_loader, loss_function : unet.BaseLoss, device):
     model.eval()
     
-    inv_val_size = 1.0 / len(data_loader)
+    inv_val_size = 1.0 / len(data_loader.dataset)
     val_loss = torch.zeros((), device=device)
-    confusion_matrix = torch.zeros((3, 3), device=device, dtype=torch.int64)
+    classes = model.num_classes
+    confusion_matrix = torch.zeros((classes, classes), device=device, dtype=torch.int64)
 
     with torch.no_grad():
         for images, masks in data_loader:
@@ -98,14 +99,17 @@ def run_training_session(train_loader, val_loader, device, cfg : RuntimeConfig):
         val_loss_history.append(val_loss)
         confusion_matrix_history.append(confusion_matrix)
 
+        compute_loss.on_epoch_end()
+
         scheduler.step(val_loss)
         current_lr = optimizer.param_groups[0]['lr']
     
         print(f"Epoch {epoch + 1}/{cfg.num_epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {current_lr:.2e}")
 
-    model_filename = model_utility.create_filename(cfg.model_type, **loss_cfg)
-    model_utility.save_model(model, cfg.output_path, model_filename)
-    model_utility.save_report(train_loss_history, val_loss_history, confusion_matrix_history, model_filename, **loss_cfg)
+    run_savename = f"{cfg.model_type}_{cfg.random_state}"
+    model_utility.save_model(model, cfg.output_path, run_savename)
+    model_utility.save_report(train_loss_history, val_loss_history, confusion_matrix_history,
+                              cfg.output_path, run_savename, **loss_cfg)
 
 def run_train_test_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
@@ -115,7 +119,7 @@ def run_train_test_loop(cfg : RuntimeConfig, device):
     train_loader, val_loader = dataset.create_dataloaders(
         cfg.image_path, cfg.mask_path,
         train_idx, val_idx,
-        cfg.num_channels, cfg.key_scheme,
+        cfg.num_classes, cfg.key_scheme,
         cfg.batch_size, cfg.workers_train, cfg.workers_val,
         prefetch_factor=2, unicode=cfg.unicode)
 
@@ -130,7 +134,7 @@ def run_kfold_loop(cfg : RuntimeConfig, device):
         train_loader, val_loader = dataset.create_dataloaders(
         cfg.image_path, cfg.mask_path,
         train_idx, val_idx,
-        cfg.num_channels, cfg.key_scheme,
+        cfg.num_classes, cfg.key_scheme,
         cfg.batch_size, cfg.workers_train, cfg.workers_val,
         prefetch_factor=2, unicode=cfg.unicode)
         run_training_session(train_loader, val_loader, device, cfg)

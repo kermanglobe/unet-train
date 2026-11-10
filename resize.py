@@ -20,7 +20,7 @@ def main(images_path, output, size, unicode):
         print(image_name)
         image = load(images_path, image_name, 'rgb')
         image = crop_resize_image(image, size)
-        save(image, output, image_name)
+        save(image, output, image_name.name)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
