@@ -9,6 +9,7 @@ import torch
 import unet
 
 NonNegativeFloat = Annotated[float, pydantic.Field(ge=0.0)]
+BoundedFloat = Annotated[float, pydantic.Field(ge=0.0, le=1.0)]
 
 def default_workers() -> int:
     try:
@@ -38,10 +39,11 @@ class RuntimeConfig(pydantic.BaseModel):
     random_state: int | None = pydantic.Field(default=None, ge=0, le=2**32 - 1)
 
     model_type: str
-    in_channels: int = pydantic.Field(default=1, gt=0)
-    num_classes: int = pydantic.Field(default=2, gt=0)
+    in_channels: int = pydantic.Field(default=1, ge=1)
+    num_classes: int = pydantic.Field(default=2, ge=2)
 
-    ignore_idx: int | list[int] = -1
+    omega: BoundedFloat | list[BoundedFloat] = 0.5
+    weights: torch.Tensor | list[float] | list[torch.Tensor] | list[list[float]]
     supervision_weights: torch.Tensor | list[float] | list[torch.Tensor] | list[list[float]] = pydantic.Field(
         default_factory=lambda: torch.tensor([1., 1., 1.])
     )
@@ -61,7 +63,7 @@ class RuntimeConfig(pydantic.BaseModel):
 
     @pydantic.field_validator("supervision_weights", mode="before")
     @classmethod
-    def parse_weights(cls, v):
+    def parse_supervision_weights(cls, v):
         if isinstance(v, list) and v and isinstance(v[0], (int, float)):
             return torch.tensor(v, dtype=torch.float32)
 
@@ -71,8 +73,27 @@ class RuntimeConfig(pydantic.BaseModel):
         return v
 
     @pydantic.model_validator(mode="after")
+    def parse_weights(self) -> "RuntimeConfig":
+        weights = self.weights
+        num_classes = self.num_classes
+
+        if isinstance(weights, list) and len(weights) > 0:
+            if isinstance(weights[0], (int, float)):
+                if len(weights) != num_classes:
+                    raise ValueError(f"Class weights mismatch: {len(weights)} given, but expected {num_classes}")
+                self.weights = torch.tensor(self.weights, dtype=torch.float32)
+
+            elif isinstance(weights[0], list):
+                for w in weights:
+                    if len(w) != num_classes:
+                        raise ValueError(f"Class weights mismatch: {len(w)} given, but expected {self.num_classes}")
+                self.weights = [torch.tensor(item, dtype=torch.float32) for item in weights]
+
+        return self
+
+    @pydantic.model_validator(mode="after")
     def validate_grid_fields(self) -> "RuntimeConfig":
-        grid_fields = ("ignore_idx", "supervision_weights", "gamma", "beta")
+        grid_fields = ("weights", "omega","supervision_weights", "gamma", "beta")
 
         if not self.grid:
             for field in grid_fields:
@@ -86,17 +107,19 @@ class RuntimeConfig(pydantic.BaseModel):
             yield self
             return
 
-        ignore_idx_list = self.ignore_idx if isinstance(self.ignore_idx, list) else [self.ignore_idx]
+        weights_list = self.weights if isinstance(self.weights, list) else [self.weights]
         s_weights_list = self.supervision_weights if isinstance(self.supervision_weights, list) else [self.supervision_weights]
+        omega_list = self.omega if isinstance(self.omega, list) else [self.omega]
         gamma_list = self.gamma if isinstance(self.gamma, list) else [self.gamma]
         beta_list = self.beta if isinstance(self.beta, list) else [self.beta]
 
-        for idx, w, g, b in product(ignore_idx_list, s_weights_list, gamma_list, beta_list):
+        for w, sw, o, g, b in product(weights_list, s_weights_list, omega_list, gamma_list, beta_list):
             yield self.model_copy(
                 update={
                     "grid": False,
-                    "supervision_weights": w,
-                    "ignore_idx": idx,
+                    "weights_list": w,
+                    "supervision_weights": sw,
+                    "omega": o,
                     "gamma": g,
                     "beta": b
                 }

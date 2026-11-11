@@ -31,6 +31,36 @@ class UpsampleConv(nn.Module):
     def forward(self, x):
         return self.seq(x)
 
+class AttentionUNetGate(nn.Module):
+    def __init__(self, F_g, F_l, F_int):
+        super().__init__()
+        self.W_g = nn.Sequential(
+            nn.Conv2d(F_g, F_int, 1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(F_int)
+        )
+
+        self.W_x = nn.Sequential(
+            nn.Conv2d(F_l, F_int, 1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(F_int)
+        )
+
+        self.psi = nn.Sequential(
+            nn.Conv2d(F_int, 1, 1, stride=1, padding=0, bias=True),
+            nn.BatchNorm2d(1),
+            nn.Sigmoid()
+        )
+
+        self.relu = nn.ReLU(inplace=True)
+
+    def forward(self, g, x):
+        g1 = self.W_g(g)
+        x1 = self.W_x(x)
+
+        psi = self.relu(g1 + x1)
+        alpha = self.psi(psi)
+
+        return x * alpha
+
 class BaseLoss(nn.Module):
     def __init__(self):
         super().__init__()
@@ -49,31 +79,37 @@ class BaseLoss(nn.Module):
         pass
 
 class UNetLoss(BaseLoss):
-    def __init__(self, ignore_idx=-1):
+    def __init__(self, weights, omega):
         super().__init__()
 
-        self.ignore_idx = ignore_idx
+        self.register_buffer("weights", weights)
+        self.omega = omega
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetLoss":
-        return cls(ignore_idx=cfg.ignore_idx)
+        return cls(
+            weights = cfg.weights,
+            omega = cfg.omega
+        )
 
     def get_config(self):
         return {
-            'ignore_idx': self.ignore_idx
+            'weights': self.weights,
+            'omega': self.omega
         }
 
     def forward(self, predictions, targets, **kwargs):
         return metrics.compute_train_loss_unet(
             predictions, targets,
-            ignore_idx=self.ignore_idx
+            weights=self.weights, omega=self.omega
         )
 
 class UNetPPLoss(BaseLoss):
-    def __init__(self, ignore_idx=-1, gamma=0.5, beta=0.5, supervision_weights=None):
+    def __init__(self, weights, omega, gamma=0.5, beta=0.5, supervision_weights=None):
         super().__init__()
 
-        self.ignore_idx = ignore_idx
+        self.register_buffer('weights', weights)
+        self.omega = omega
         self.gamma = gamma
         self.beta = beta
 
@@ -87,7 +123,7 @@ class UNetPPLoss(BaseLoss):
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPPLoss":
         return cls(
-            ignore_idx=cfg.ignore_idx,
+            weights=cfg.weights, omega=cfg.omega,
             gamma=cfg.gamma,
             beta=cfg.beta,
             supervision_weights=cfg.supervision_weights
@@ -95,7 +131,8 @@ class UNetPPLoss(BaseLoss):
 
     def get_config(self):
         return {
-            'ignore_idx': self.ignore_idx,
+            'weights': self.weights,
+            'omega': self.omega,
             'gamma': self.gamma,
             'beta': self.beta,
             'supervision_weights': self.supervision_weights.tolist()
@@ -104,7 +141,7 @@ class UNetPPLoss(BaseLoss):
     def forward(self, predictions, targets, **kwargs):
         return metrics.compute_train_loss_unetpp(
             predictions, targets,
-            ignore_idx=self.ignore_idx,
+            weights=self.weights, omega=self.omega,
             supervision_weights=self.supervision_weights,
             gamma=self.gamma
         )
@@ -164,7 +201,10 @@ class UNet(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return UNetLoss(ignore_idx=cfg.ignore_idx)
+        return UNetLoss(
+            weights=cfg.weights,
+            omega=cfg.omega
+        )
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNet":
@@ -195,6 +235,81 @@ class UNet(BaseModel):
 
         d1 = self.up1(d2)
         d1 = torch.cat((e1, d1), dim=1)
+        d1 = self.dec1(d1)
+
+        logits = self.out_conv(d1)
+
+        return {
+            "main": logits
+        }
+
+@register_model("AttentionUNet")
+class AttentionUNet(BaseModel):
+    def __init__(self, in_channels=1, num_classes=3):
+        super().__init__(in_channels, num_classes)
+
+        self.enc1 = DoubleConv(in_channels, 64)
+        self.enc2 = DoubleConv(64, 128)
+        self.enc3 = DoubleConv(128, 256)
+        self.enc4 = DoubleConv(256, 512)
+        self.pool = nn.MaxPool2d(2)
+
+        self.bottleneck = DoubleConv(512, 1024)
+
+        self.att1 = AttentionUNetGate(64, 64, 32)
+        self.att2 = AttentionUNetGate(128, 128, 64)
+        self.att3 = AttentionUNetGate(256, 256, 128)
+
+        self.up4 = UpsampleConv(1024, 512)
+        self.dec4 = DoubleConv(1024, 512)
+        self.up3 = UpsampleConv(512, 256)
+        self.dec3 = DoubleConv(512, 256)
+        self.up2 = UpsampleConv(256, 128)
+        self.dec2 = DoubleConv(256, 128)
+        self.up1 = UpsampleConv(128, 64)
+        self.dec1 = DoubleConv(128, 64)
+
+        self.out_conv = nn.Conv2d(64, num_classes, 1)
+
+    @classmethod
+    def build_loss(cls, cfg : "RuntimeConfig"):
+        return UNetLoss(
+            weights=cfg.weights,
+            omega=cfg.omega
+        )
+
+    @classmethod
+    def from_config(cls, cfg : "RuntimeConfig") -> "AttentionUNet":
+        return AttentionUNet(
+            in_channels=cfg.in_channels,
+            num_classes=cfg.num_classes
+        )
+
+    def forward(self, x):
+        e1 = self.enc1(x)
+        e2 = self.enc2(self.pool(e1))
+        e3 = self.enc3(self.pool(e2))
+        e4 = self.enc4(self.pool(e3))
+
+        b = self.bottleneck(self.pool(e4))
+
+        d4 = self.up4(b)
+        d4 = torch.cat((e4, d4), dim=1)
+        d4 = self.dec4(d4)
+
+        d3 = self.up3(d4)
+        g3 = self.att3(d3, e3)
+        d3 = torch.cat((d3, g3), dim=1)
+        d3 = self.dec3(d3)
+
+        d2 = self.up2(d3)
+        g2 = self.att2(d2, e2)
+        d2 = torch.cat((d2, g2), dim=1)
+        d2 = self.dec2(d2)
+
+        d1 = self.up1(d2)
+        g1 = self.att1(d1, e1)
+        d1 = torch.cat((d1, g1), dim=1)
         d1 = self.dec1(d1)
 
         logits = self.out_conv(d1)
@@ -246,7 +361,8 @@ class UNetPP(BaseModel):
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
         return UNetPPLoss(
-            ignore_idx=cfg.ignore_idx,
+            weights=cfg.weights,
+            omega=cfg.omega,
             gamma=cfg.gamma,
             beta=cfg.beta,
             supervision_weights=cfg.supervision_weights

@@ -114,7 +114,7 @@ def run_training_session(train_loader, val_loader, device, cfg : RuntimeConfig):
 def run_train_test_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
     idx = np.arange(num_samples)
-    train_idx, val_idx = train_test_split(idx, test_size=0.2)
+    train_idx, val_idx = train_test_split(idx, test_size=0.2, random_state=cfg.random_state)
 
     train_loader, val_loader = dataset.create_dataloaders(
         cfg.image_path, cfg.mask_path,
@@ -127,7 +127,7 @@ def run_train_test_loop(cfg : RuntimeConfig, device):
 
 def run_kfold_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
-    kfold = KFold(n_splits=cfg.n_folds, shuffle=True)
+    kfold = KFold(n_splits=cfg.n_folds, shuffle=True, random_state=cfg.random_state)
 
     for fold, (train_idx, val_idx) in enumerate(kfold.split(np.arange(num_samples))):
         print(f"Running fold {fold + 1}")
