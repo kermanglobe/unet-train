@@ -11,6 +11,11 @@ import unet
 NonNegativeFloat = Annotated[float, pydantic.Field(ge=0.0)]
 BoundedFloat = Annotated[float, pydantic.Field(ge=0.0, le=1.0)]
 
+def check_list_of_lists(x : list[float] | list[torch.Tensor]) -> bool:
+    return isinstance(x, list) \
+        and x \
+        and isinstance(x[0], (list, torch.Tensor))
+
 def default_workers() -> int:
     try:
         cpus = len(os.sched_getaffinity(0))
@@ -107,10 +112,8 @@ class RuntimeConfig(pydantic.BaseModel):
             yield self
             return
 
-        weights_list = self.weights if isinstance(self.weights, list) \
-        and self.weights and isinstance(self.weights[0], list) else [self.weights]
-        s_weights_list = self.supervision_weights if isinstance(self.supervision_weights, list) \
-        and self.supervision_weights and isinstance(self.supervision_weights[0], list) else [self.supervision_weights]
+        weights_list = self.weights if check_list_of_lists(self.weights) else [self.weights]
+        s_weights_list = self.supervision_weights if check_list_of_lists(self.supervision_weights) else [self.supervision_weights]
         omega_list = self.omega if isinstance(self.omega, list) else [self.omega]
         gamma_list = self.gamma if isinstance(self.gamma, list) else [self.gamma]
         beta_list = self.beta if isinstance(self.beta, list) else [self.beta]
