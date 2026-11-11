@@ -107,8 +107,10 @@ class RuntimeConfig(pydantic.BaseModel):
             yield self
             return
 
-        weights_list = self.weights if isinstance(self.weights, list) else [self.weights]
-        s_weights_list = self.supervision_weights if isinstance(self.supervision_weights, list) else [self.supervision_weights]
+        weights_list = self.weights if isinstance(self.weights, list) \
+        and self.weights and isinstance(self.weights[0], list) else [self.weights]
+        s_weights_list = self.supervision_weights if isinstance(self.supervision_weights, list) \
+        and self.supervision_weights and isinstance(self.supervision_weights[0], list) else [self.supervision_weights]
         omega_list = self.omega if isinstance(self.omega, list) else [self.omega]
         gamma_list = self.gamma if isinstance(self.gamma, list) else [self.gamma]
         beta_list = self.beta if isinstance(self.beta, list) else [self.beta]
@@ -117,7 +119,7 @@ class RuntimeConfig(pydantic.BaseModel):
             yield self.model_copy(
                 update={
                     "grid": False,
-                    "weights_list": w,
+                    "weights": w,
                     "supervision_weights": sw,
                     "omega": o,
                     "gamma": g,
