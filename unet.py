@@ -259,6 +259,7 @@ class AttentionUNet(BaseModel):
         self.att1 = AttentionUNetGate(64, 64, 32)
         self.att2 = AttentionUNetGate(128, 128, 64)
         self.att3 = AttentionUNetGate(256, 256, 128)
+        self.att4 = AttentionUNetGate(512, 512, 256)
 
         self.up4 = UpsampleConv(1024, 512)
         self.dec4 = DoubleConv(1024, 512)
@@ -294,7 +295,8 @@ class AttentionUNet(BaseModel):
         b = self.bottleneck(self.pool(e4))
 
         d4 = self.up4(b)
-        d4 = torch.cat((e4, d4), dim=1)
+        g4 = self.att4(d4, e4)
+        d4 = torch.cat((d4, g4), dim=1)
         d4 = self.dec4(d4)
 
         d3 = self.up3(d4)
