@@ -403,15 +403,7 @@ class UNetPP(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return UNetPPLoss(
-            weights=cfg.weights,
-            omega=cfg.omega,
-            size=cfg.size,
-            sigma=cfg.sigma,
-            gamma=cfg.gamma,
-            beta=cfg.beta,
-            supervision_weights=cfg.supervision_weights
-        )
+        return create_loss(cfg)
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPP":
