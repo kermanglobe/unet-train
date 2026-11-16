@@ -19,7 +19,6 @@ def train_one_epoch(model : unet.BaseModel, data_loader, loss_function : unet.Ba
     for images, masks in data_loader:
         images = images.to(device, non_blocking=True)
         masks = masks.to(device, non_blocking=True)
-        masks = masks.long()
 
         optimizer.zero_grad()
 
@@ -46,7 +45,8 @@ def val_one_epoch(model : unet.BaseModel, data_loader, loss_function : unet.Base
 
     with torch.no_grad():
         for images, masks in data_loader:
-            images, masks = images.to(device), masks.to(device).long()
+            images = images.to(device)
+            masks = masks.to(device)
 
             batch_cur_sz = images.size(0)
 
@@ -147,7 +147,6 @@ def normal_run(cfg : RuntimeConfig, device):
 
 def run_grid_search(cfg : RuntimeConfig, device):
     for cur_cfg in cfg.generate_grid():
-        print(f"gamma={cur_cfg.gamma}, beta={cur_cfg.beta}, weights={cur_cfg.supervision_weights}")
         if not cur_cfg.use_kfold:
             run_train_test_loop(cur_cfg, device)
         else:

@@ -44,8 +44,12 @@ class RuntimeConfig(pydantic.BaseModel):
     random_state: int | None = pydantic.Field(default=None, ge=0, le=2**32 - 1)
 
     model_type: str
+    loss_type: str
     in_channels: int = pydantic.Field(default=1, ge=1)
     num_classes: int = pydantic.Field(default=2, ge=2)
+
+    kernel_size: pydantic.NonNegativeInt | list[pydantic.NonNegativeInt] = 5
+    sigma: NonNegativeFloat | list[NonNegativeFloat] = 1.0
 
     omega: BoundedFloat | list[BoundedFloat] = 0.5
     weights: torch.Tensor | list[float] | list[torch.Tensor] | list[list[float]]
@@ -98,7 +102,9 @@ class RuntimeConfig(pydantic.BaseModel):
 
     @pydantic.model_validator(mode="after")
     def validate_grid_fields(self) -> "RuntimeConfig":
-        grid_fields = ("weights", "omega","supervision_weights", "gamma", "beta")
+        grid_fields = ("weights", "omega","supervision_weights", 
+                       "gamma", "beta",
+                       "kernel_size", "sigma")
 
         if not self.grid:
             for field in grid_fields:
@@ -117,8 +123,10 @@ class RuntimeConfig(pydantic.BaseModel):
         omega_list = self.omega if isinstance(self.omega, list) else [self.omega]
         gamma_list = self.gamma if isinstance(self.gamma, list) else [self.gamma]
         beta_list = self.beta if isinstance(self.beta, list) else [self.beta]
+        kernel_sz_list = self.kernel_size if isinstance(self.kernel_size, list) else [self.kernel_size]
+        sigma_list = self.sigma if isinstance(self.sigma, list) else [self.sigma]
 
-        for w, sw, o, g, b in product(weights_list, s_weights_list, omega_list, gamma_list, beta_list):
+        for w, sw, o, g, b, sz, s in product(weights_list, s_weights_list, omega_list, gamma_list, beta_list, kernel_sz_list, sigma_list):
             yield self.model_copy(
                 update={
                     "grid": False,
@@ -126,7 +134,9 @@ class RuntimeConfig(pydantic.BaseModel):
                     "supervision_weights": sw,
                     "omega": o,
                     "gamma": g,
-                    "beta": b
+                    "beta": b,
+                    "kernel_size": sz,
+                    "sigma": s
                 }
             )
 
@@ -135,6 +145,13 @@ class RuntimeConfig(pydantic.BaseModel):
     def validate_model_types(cls, v: str) -> str:
         if v not in unet.MODELS:
             raise ValueError(f"Model {v} is not supported")
+        return v
+
+    @pydantic.field_validator("loss_type")
+    @classmethod
+    def validate_loss_types(cls, v: str) -> str:
+        if v not in unet.LOSSES:
+            raise ValueError(f"Loss {v} is not supported")
         return v
 
     @pydantic.field_validator("key_scheme")

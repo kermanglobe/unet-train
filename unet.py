@@ -4,6 +4,7 @@ from config import RuntimeConfig
 from torch import nn
 
 MODELS = {}
+LOSSES = {}
 
 class DoubleConv(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -78,6 +79,17 @@ class BaseLoss(nn.Module):
     def on_epoch_end(self):
         pass
 
+def register_loss(name):
+    def decorator(cls):
+        LOSSES[name] = cls
+        return cls
+
+    return decorator
+
+def create_loss(cfg : "RuntimeConfig") -> BaseLoss:
+    return LOSSES[cfg.loss_type].from_config(cfg)
+
+@register_loss("UNetLoss")
 class UNetLoss(BaseLoss):
     def __init__(self, weights, omega):
         super().__init__()
@@ -100,10 +112,45 @@ class UNetLoss(BaseLoss):
 
     def forward(self, predictions, targets, **kwargs):
         return metrics.compute_train_loss_unet(
-            predictions, targets,
+            predictions, targets.long(),
             weights=self.weights, omega=self.omega
         )
 
+@register_loss("UNetLossGauss")
+class UNetLossGauss(BaseLoss):
+    def __init__(self, weights, omega, size, sigma):
+        super().__init__()
+
+        self.register_buffer("weights", weights)
+        self.omega = omega
+        self.size = size
+        self.sigma = sigma
+
+    @classmethod
+    def from_config(cls, cfg : "RuntimeConfig") -> "UNetLoss":
+        return cls(
+            weights = cfg.weights,
+            omega = cfg.omega,
+            size = cfg.kernel_size,
+            sigma = cfg.sigma
+        )
+
+    def get_config(self):
+        return {
+            'weights': self.weights,
+            'omega': self.omega,
+            'size': self.size,
+            'sigma': self.sigma
+        }
+
+    def forward(self, predictions, targets, **kwargs):
+        return metrics.compute_train_loss_unet_gaussian(
+            predictions, targets,
+            weights=self.weights, omega=self.omega,
+            size=self.size, sigma=self.sigma
+        )
+
+@register_loss("UNetPPLoss")
 class UNetPPLoss(BaseLoss):
     def __init__(self, weights, omega, gamma=0.5, beta=0.5, supervision_weights=None):
         super().__init__()
@@ -201,10 +248,7 @@ class UNet(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return UNetLoss(
-            weights=cfg.weights,
-            omega=cfg.omega
-        )
+        return create_loss(cfg)
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNet":
@@ -274,10 +318,7 @@ class AttentionUNet(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return UNetLoss(
-            weights=cfg.weights,
-            omega=cfg.omega
-        )
+        return create_loss(cfg)
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "AttentionUNet":
@@ -365,6 +406,8 @@ class UNetPP(BaseModel):
         return UNetPPLoss(
             weights=cfg.weights,
             omega=cfg.omega,
+            size=cfg.size,
+            sigma=cfg.sigma,
             gamma=cfg.gamma,
             beta=cfg.beta,
             supervision_weights=cfg.supervision_weights

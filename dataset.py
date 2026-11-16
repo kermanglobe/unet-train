@@ -25,7 +25,7 @@ class OCTDataset(Dataset):
         self.keys = np.arange(0, num_classes)
         self.pixel_values = np.array(values_scheme, dtype=np.uint8)
 
-        self.masks_lut = np.zeros(256, dtype=np.int64)
+        self.masks_lut = np.zeros(256, dtype=np.float32)
         self.masks_lut[self.pixel_values] = self.keys
 
     def __len__(self):
