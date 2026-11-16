@@ -187,7 +187,7 @@ class UNetPPLoss(BaseLoss):
 
     def forward(self, predictions, targets, **kwargs):
         return metrics.compute_train_loss_unetpp(
-            predictions, targets,
+            predictions, targets.long(),
             weights=self.weights, omega=self.omega,
             supervision_weights=self.supervision_weights,
             gamma=self.gamma
