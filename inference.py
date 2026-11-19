@@ -90,7 +90,7 @@ def main(weights_path : Path, images_path : Path, output_path : Path, model_type
         output_p_with_w.mkdir(parents=True, exist_ok=True)
 
         for image_name in images:
-            #print(w ,image_name)
+            print(w ,image_name)
             image = load(images_path, image_name, 'rgb')
             visualized = visualize_hard_mask(image, model)
             save(visualized, output_p_with_w, image_name.name)
