@@ -4,7 +4,6 @@ from config import RuntimeConfig
 from torch import nn
 
 MODELS = {}
-LOSSES = {}
 
 class DoubleConv(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -79,86 +78,71 @@ class BaseLoss(nn.Module):
     def on_epoch_end(self):
         pass
 
-def register_loss(name):
-    def decorator(cls):
-        LOSSES[name] = cls
-        return cls
-
-    return decorator
-
-def create_loss(cfg : "RuntimeConfig") -> BaseLoss:
-    return LOSSES[cfg.loss_type].from_config(cfg)
-
-@register_loss("UNetLoss")
 class UNetLoss(BaseLoss):
-    def __init__(self, weights, omega):
+    def __init__(self, weights, omega, kernel_size = None, sigma = None):
         super().__init__()
 
         self.register_buffer("weights", weights)
         self.omega = omega
-
-    @classmethod
-    def from_config(cls, cfg : "RuntimeConfig") -> "UNetLoss":
-        return cls(
-            weights = cfg.weights,
-            omega = cfg.omega
-        )
-
-    def get_config(self):
-        return {
-            'weights': self.weights,
-            'omega': self.omega
-        }
-
-    def forward(self, predictions, targets, **kwargs):
-        return metrics.compute_train_loss_unet(
-            predictions, targets.long(),
-            weights=self.weights, omega=self.omega
-        )
-
-@register_loss("UNetLossGauss")
-class UNetLossGauss(BaseLoss):
-    def __init__(self, weights, omega, size, sigma):
-        super().__init__()
-
-        self.register_buffer("weights", weights)
-        self.omega = omega
-        self.size = size
+        self.kernel_size = kernel_size
         self.sigma = sigma
+
+        if kernel_size is not None and sigma is not None:
+            gauss_kernel = metrics.gaussian_kernel(kernel_size, sigma)
+            self.register_buffer("gauss_kernel", gauss_kernel)
+            self.loss_fn = self._gaussian_loss
+            self.cast_targets = lambda t: t
+        else:
+            self.gauss_kernel = None
+            self.loss_fn = self._standard_loss
+            self.cast_targets = lambda t: t.to(dtype=torch.float32)
+
+    def _gaussian_loss(self, preds, targets):
+        return metrics.compute_train_loss_unet_gaussian(
+            preds, targets, self.weights, self.gauss_kernel, omega=self.omega
+        )
+
+    def _standard_loss(self, preds, targets):
+        return metrics.compute_train_loss_unet(
+            preds, targets, self.weights, omega=self.omega
+        )
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetLoss":
         return cls(
             weights = cfg.weights,
             omega = cfg.omega,
-            size = cfg.kernel_size,
+            kernel_size = cfg.kernel_size,
             sigma = cfg.sigma
         )
 
     def get_config(self):
-        return {
+        cfg = {
             'weights': self.weights,
-            'omega': self.omega,
-            'size': self.size,
-            'sigma': self.sigma
+            'omega': self.omega
         }
 
-    def forward(self, predictions, targets, **kwargs):
-        return metrics.compute_train_loss_unet_gaussian(
-            predictions, targets,
-            weights=self.weights, omega=self.omega,
-            size=self.size, sigma=self.sigma
-        )
+        if self.kernel_size is not None and self.omega is not None:
+            cfg['kernel_size'] = self.kernel_size
+            cfg['sigma'] = self.sigma
 
-@register_loss("UNetPPLoss")
+        return cfg
+
+    def forward(self, predictions, targets, **kwargs):
+        return self.loss_fn(predictions, self.cast_targets(targets))
+
 class UNetPPLoss(BaseLoss):
-    def __init__(self, weights, omega, gamma=0.5, beta=0.5, supervision_weights=None):
+    def __init__(self, weights, omega,
+                 gamma=0.5, beta=0.5, supervision_weights=None,
+                 kernel_size=None, sigma=None):
         super().__init__()
 
         self.register_buffer('weights', weights)
         self.omega = omega
         self.gamma = gamma
         self.beta = beta
+        self.kernel_size = kernel_size
+        self.sigma = sigma
 
         if supervision_weights is None:
             supervision_weights = torch.ones(3, dtype=torch.float32)
@@ -167,17 +151,42 @@ class UNetPPLoss(BaseLoss):
 
         self.register_buffer("supervision_weights", supervision_weights)
 
+        if kernel_size is not None and sigma is not None:
+            gauss_kernel = metrics.gaussian_kernel(kernel_size, sigma)
+            self.register_buffer("gauss_kernel", gauss_kernel)
+            self.loss_fn = self._gaussian_loss
+            self.cast_targets = lambda t: t
+        else:
+            self.gauss_kernel = None
+            self.loss_fn = self._standard_loss
+            self.cast_targets = lambda t: t.to(dtype=torch.float32)
+
+    def _gaussian_loss(self, preds, targets):
+        return metrics.compute_train_loss_unetpp_gaussian(
+            preds, targets, self.weights, self.gauss_kernel, omega=self.omega,
+            supervision_weights=self.supervision_weights, gamma=self.gamma
+        )
+
+    def _standard_loss(self, preds, targets):
+        return metrics.compute_train_loss_unetpp(
+            preds, targets, self.weights, omega=self.omega,
+            supervision_weights=self.supervision_weights, gamma=self.gamma
+        )
+
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPPLoss":
         return cls(
-            weights=cfg.weights, omega=cfg.omega,
-            gamma=cfg.gamma,
-            beta=cfg.beta,
-            supervision_weights=cfg.supervision_weights
+            weights = cfg.weights,
+            omega = cfg.omega,
+            gamma = cfg.gamma,
+            beta = cfg.beta,
+            supervision_weights = cfg.supervision_weights,
+            kernel_size = cfg.kernel_size,
+            sigma = cfg.sigma
         )
 
     def get_config(self):
-        return {
+        cfg = {
             'weights': self.weights,
             'omega': self.omega,
             'gamma': self.gamma,
@@ -185,13 +194,14 @@ class UNetPPLoss(BaseLoss):
             'supervision_weights': self.supervision_weights.tolist()
         }
 
+        if self.kernel_size is not None and self.sigma is not None:
+            cfg['kernel_size'] = self.kernel_size
+            cfg['sigma'] = self.sigma
+
+        return cfg
+
     def forward(self, predictions, targets, **kwargs):
-        return metrics.compute_train_loss_unetpp(
-            predictions, targets.long(),
-            weights=self.weights, omega=self.omega,
-            supervision_weights=self.supervision_weights,
-            gamma=self.gamma
-        )
+        return self.loss_fn(predictions, self.cast_targets(targets))
 
     def on_epoch_end(self):
         with torch.no_grad():
@@ -248,7 +258,12 @@ class UNet(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return create_loss(cfg)
+        return UNetLoss(
+            weights = cfg.weights,
+            omega = cfg.omega,
+            kernel_size = cfg.kernel_size,
+            sigma = cfg.sigma
+        )
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNet":
@@ -318,7 +333,12 @@ class AttentionUNet(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return create_loss(cfg)
+        return UNetLoss(
+            weights = cfg.weights,
+            omega = cfg.omega,
+            kernel_size = cfg.kernel_size,
+            sigma = cfg.sigma
+        )
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "AttentionUNet":
@@ -403,7 +423,12 @@ class UNetPP(BaseModel):
 
     @classmethod
     def build_loss(cls, cfg : "RuntimeConfig"):
-        return create_loss(cfg)
+        return UNetPPLoss(
+            weights = cfg.weights, omega = cfg.omega,
+            gamma = cfg.gamma, beta = cfg.beta,
+            supervision_weights = cfg.supervision_weights,
+            kernel_size = cfg.kernel_size, sigma = cfg.sigma
+        )
 
     @classmethod
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPP":

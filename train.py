@@ -107,7 +107,7 @@ def run_training_session(train_loader, val_loader, device, cfg : RuntimeConfig):
         print(f"Epoch {epoch + 1}/{cfg.num_epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {current_lr:.2e}")
 
     run_savename = f"{cfg.model_type}_{cfg.random_state}"
-    model_utility.save_model(model, cfg.output_path, run_savename)
+    model_utility.save_model(model, cfg.output_path, run_savename, **loss_cfg)
     model_utility.save_report(train_loss_history, val_loss_history, confusion_matrix_history,
                               cfg.output_path, run_savename, **loss_cfg)
 

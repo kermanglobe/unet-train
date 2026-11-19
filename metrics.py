@@ -2,18 +2,23 @@ import torch
 import torch.nn.functional as F
 
 
-def gaussian_kernel(size=5, sigma=1.0):
-    coords = torch.arange(size, dtype=torch.float32) - (size - 1) / 2.0
+def gaussian_kernel(kernel_size=5, sigma=1.0):
+    coords = torch.arange(kernel_size, dtype=torch.float32) - (kernel_size - 1) / 2.0
     g = torch.exp(-(coords * coords) / (2.0 * sigma * sigma))
-    g = g / g.sum()
-    kernel = g[:, None] * g[None, :]
-    return kernel[None, None]
+    return g / g.sum()
 
-def gaussian_smooth(target, size=5, sigma=1.0):
+def gaussian_smooth(target, gauss_kernel):
     _, c, _, _ = target.shape
-    kernel = gaussian_kernel(size, sigma).to(target.device, target.dtype)
-    kernel = kernel.expand(c, 1, size, size)
-    return F.conv2d(target, kernel, padding=size // 2, groups=c)
+    kernel_size = gauss_kernel.shape[0]
+    padding = kernel_size // 2
+
+    kernel_x = gauss_kernel.view(1, 1, 1, kernel_size).expand(c, 1, 1, kernel_size)
+    kernel_y = gauss_kernel.view(1, 1, kernel_size, 1).expand(c, 1, kernel_size, 1)
+
+    out = F.conv2d(target, kernel_x, padding=(0, padding), groups=c)
+    out = F.conv2d(out, kernel_y, padding=(padding, 0), groups=c)
+
+    return out
 
 def confusion_matrix(pred, target):
     device = pred.device
@@ -32,10 +37,15 @@ def combined_loss(pred, target, weights : torch.Tensor, omega=0.5, smooth=1e-7):
     device = pred.device
     b, c, h, w = pred.shape
 
-    pred_soft = torch.log_softmax(pred, dim=1)
+    target = target.long()
+    pred = pred.float()
+    weights = weights.float()
+    pixel_weights = weights[target]
+
+    pred_soft = F.log_softmax(pred, dim=1)
 
     ce = F.nll_loss(pred_soft, target, weight=weights, reduction='none')
-    ce = ce.mean(dim=(1,2))
+    ce = ce.sum(dim=(1,2)) / pixel_weights.sum(dim=(1,2))
     pred_soft = pred_soft.exp()
 
     # soft IoU here
@@ -45,10 +55,12 @@ def combined_loss(pred, target, weights : torch.Tensor, omega=0.5, smooth=1e-7):
     intersection = torch.zeros(b, c, device=device, dtype=pred_soft.dtype)
     intersection = intersection.scatter_add(1, target.reshape(b, -1), selected.reshape(b, -1))
 
-    pred_sum = torch.einsum('bchw->bc', pred_soft)
+    pred_sum = pred_soft.sum(dim=(2,3))
 
+    target_flat = target.reshape(b, -1)
     target_sum = torch.zeros(b, c, device=device, dtype=pred_soft.dtype)
-    target_sum = target_sum.scatter_add(1, target.reshape(b, -1), torch.ones_like(target, dtype=pred_soft.dtype).reshape(b, -1))
+    target_sum = target_sum.scatter_add(1, target_flat,
+                                        torch.ones(1, 1, device=device, dtype=pred_soft.dtype).expand_as(target_flat))
 
     union = pred_sum + target_sum - intersection
 
@@ -58,17 +70,23 @@ def combined_loss(pred, target, weights : torch.Tensor, omega=0.5, smooth=1e-7):
 
     return omega * ce + (1.0 - omega) * iou_loss
 
-def combined_loss_gaussian(pred, target, weights : torch.Tensor, omega=0.5, size=5, sigma=1.0, smooth=1e-7):
+def combined_loss_gaussian(pred, target, weights : torch.Tensor, gauss_kernel, omega=0.5, smooth=1e-7):
     device = pred.device
     b, c, h, w = pred.shape
 
-    pred_soft = torch.log_softmax(pred, dim=1)
-    zeros = torch.zeros_like(pred, device=device, dtype=pred.dtype)
-    target_soft = torch.scatter(zeros, 1, target.unsqueeze(1).long(), 1.0)
-    target_soft = gaussian_smooth(target_soft, size=size, sigma=sigma)
+    target = target.long()
+    pred = pred.float()
+    weights = weights.float().view(1, c, 1, 1)
 
-    ce = -(target_soft * pred_soft * weights.view(1, c, 1, 1)).sum(dim=1)
-    ce = ce.mean(dim=(1,2))
+    zeros = torch.zeros_like(pred)
+    target_soft = torch.scatter(zeros, 1, target.unsqueeze(1), 1.0)
+    target_soft = gaussian_smooth(target_soft, gauss_kernel)
+
+    pred_soft = F.log_softmax(pred, dim=1)
+    weighted_target = target_soft * weights
+    ce = -(weighted_target * pred_soft).sum(dim=(1,2,3))
+    ce = ce / (weighted_target.sum(dim=(1,2,3)) + smooth)
+
     pred_soft = pred_soft.exp()
 
     intersection = (pred_soft * target_soft).sum(dim=(2,3))
@@ -88,9 +106,9 @@ def compute_train_loss_unet(outputs, masks, weights : torch.Tensor, *, omega=0.5
     loss = combined_loss(main_output, masks, weights=weights, omega=omega).mean()
     return loss
 
-def compute_train_loss_unet_gaussian(outputs, masks, weights : torch.Tensor, *, omega=0.5, size=5, sigma=1.0):
+def compute_train_loss_unet_gaussian(outputs, masks, weights : torch.Tensor, gauss_kernel, *, omega=0.5):
     main_output = outputs['main'].to(masks.device)
-    loss = combined_loss_gaussian(main_output, masks, weights=weights, omega=omega, size=size, sigma=sigma).mean()
+    loss = combined_loss_gaussian(main_output, masks, weights=weights, gauss_kernel=gauss_kernel, omega=omega).mean()
     return loss
 
 def compute_train_loss_unetpp(outputs, masks, weights : torch.Tensor, *, omega=0.5, supervision_weights: torch.Tensor, gamma: float):
@@ -111,18 +129,20 @@ def compute_train_loss_unetpp(outputs, masks, weights : torch.Tensor, *, omega=0
 
     return loss
 
-def compute_train_loss_unetpp_gaussian(outputs, masks, weights : torch.Tensor, *, omega=0.5, size=5, sigma=1.0, supervision_weights: torch.Tensor, gamma: float):
+def compute_train_loss_unetpp_gaussian(outputs, masks, weights : torch.Tensor, gauss_kernel, *, 
+                                       omega=0.5, 
+                                       supervision_weights: torch.Tensor, gamma: float):
     main_output = outputs['main'].to(masks.device)
     aux_output = torch.stack(outputs['aux'], dim=0).to(masks.device)
     
-    main_loss = combined_loss_gaussian(main_output, masks, weights=weights, omega=omega, size=size, sigma=sigma).mean()
+    main_loss = combined_loss_gaussian(main_output, masks, weights=weights, gauss_kernel=gauss_kernel, omega=omega).mean()
     
     H, N = aux_output.shape[:2]
     masks_flat = masks.unsqueeze(0).expand_as(aux_output[:, :, 0])
     masks_flat = masks_flat.flatten(0, 1)
     aux_output = aux_output.flatten(0, 1)
     
-    aux_batch = combined_loss_gaussian(aux_output, masks_flat, weights=weights, omega=omega, size=size, sigma=sigma).view(H, N)
+    aux_batch = combined_loss_gaussian(aux_output, masks_flat, weights=weights, gauss_kernel=gauss_kernel, omega=omega).view(H, N)
     aux_loss = torch.clamp(supervision_weights[:, None] * aux_batch - gamma, min=0.0).mean()
     
     loss = main_loss + aux_loss

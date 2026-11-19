@@ -44,12 +44,11 @@ class RuntimeConfig(pydantic.BaseModel):
     random_state: int | None = pydantic.Field(default=None, ge=0, le=2**32 - 1)
 
     model_type: str
-    loss_type: str
     in_channels: int = pydantic.Field(default=1, ge=1)
     num_classes: int = pydantic.Field(default=2, ge=2)
 
-    kernel_size: pydantic.NonNegativeInt | list[pydantic.NonNegativeInt] = 5
-    sigma: NonNegativeFloat | list[NonNegativeFloat] = 1.0
+    kernel_size: pydantic.NonNegativeInt | list[pydantic.NonNegativeInt] = None
+    sigma: NonNegativeFloat | list[NonNegativeFloat] = None
 
     omega: BoundedFloat | list[BoundedFloat] = 0.5
     weights: torch.Tensor | list[float] | list[torch.Tensor] | list[list[float]]
@@ -145,13 +144,6 @@ class RuntimeConfig(pydantic.BaseModel):
     def validate_model_types(cls, v: str) -> str:
         if v not in unet.MODELS:
             raise ValueError(f"Model {v} is not supported")
-        return v
-
-    @pydantic.field_validator("loss_type")
-    @classmethod
-    def validate_loss_types(cls, v: str) -> str:
-        if v not in unet.LOSSES:
-            raise ValueError(f"Loss {v} is not supported")
         return v
 
     @pydantic.field_validator("key_scheme")
