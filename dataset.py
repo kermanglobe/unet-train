@@ -82,7 +82,7 @@ def create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_
     return train_dataset, val_dataset
 
 def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme,
-                       batch_size=8, num_workers_train=1, num_workers_val=1, prefetch_factor=None, unicode=False):
+                       batch_size=8, num_workers_train=1, num_workers_val=1, unicode=False):
     train_dataset, val_dataset = create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme, unicode)
 
     train_loader = DataLoader(
@@ -92,7 +92,6 @@ def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, k
         num_workers=num_workers_train, 
         pin_memory=True, 
         persistent_workers=True, 
-        prefetch_factor=prefetch_factor
     )
     
     val_loader = DataLoader(
@@ -102,7 +101,6 @@ def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, k
         num_workers=num_workers_val, 
         pin_memory=True, 
         persistent_workers=True, 
-        prefetch_factor=prefetch_factor
     )
 
     return train_loader, val_loader

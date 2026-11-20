@@ -121,7 +121,7 @@ def run_train_test_loop(cfg : RuntimeConfig, device):
         train_idx, val_idx,
         cfg.num_classes, cfg.key_scheme,
         cfg.batch_size, cfg.workers_train, cfg.workers_val,
-        prefetch_factor=2, unicode=cfg.unicode)
+        unicode=cfg.unicode)
 
     run_training_session(train_loader, val_loader, device, cfg)
 
@@ -136,7 +136,7 @@ def run_kfold_loop(cfg : RuntimeConfig, device):
         train_idx, val_idx,
         cfg.num_classes, cfg.key_scheme,
         cfg.batch_size, cfg.workers_train, cfg.workers_val,
-        prefetch_factor=2, unicode=cfg.unicode)
+        unicode=cfg.unicode)
         run_training_session(train_loader, val_loader, device, cfg)
 
 def normal_run(cfg : RuntimeConfig, device):
