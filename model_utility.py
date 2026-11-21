@@ -22,10 +22,9 @@ def create_output_path(output_path, folder):
     output_path.mkdir(parents=True, exist_ok=True)
     return output_path
 
-def create_savepath(output_path, save_name):
+def create_savepath(output_path, save_name, suffix):
     save_name_path = Path(save_name)
     stem = save_name_path.stem
-    suffix = save_name_path.suffix if save_name_path.suffix else ".pth"
 
     counter = 1
     savepath = output_path / f"{stem}_{counter}{suffix}"
@@ -59,10 +58,10 @@ def save_report(train_loss_history, val_loss_history, confusion_matrix_history, 
 
     savename_full = create_savename(savename, **params)
 
-    with open(create_savepath(output_path, savename_full), "w", encoding="utf-8") as f:
+    with open(create_savepath(output_path, savename_full, '.json'), "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
 
 def save_model(model : torch.nn.Module, output_path, savename, **params):
     output_path = create_output_path(output_path, "weights")
     savename_full = create_savename(savename, **params)
-    torch.save(model.state_dict(), create_savepath(output_path, savename_full))
+    torch.save(model.state_dict(), create_savepath(output_path, savename_full, '.pth'))
