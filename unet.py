@@ -1,9 +1,10 @@
 import metrics
 import torch
 from config import RuntimeConfig
+from registry import Registry
 from torch import nn
 
-MODELS = {}
+models = Registry[type["BaseModel"]]("models")
 
 class DoubleConv(nn.Module):
     def __init__(self, in_ch, out_ch):
@@ -222,17 +223,7 @@ class BaseModel(nn.Module):
     def from_config(cls, cfg : "RuntimeConfig") -> "BaseModel":
         raise NotImplementedError
 
-def register_model(name):
-    def decorator(cls):
-        MODELS[name] = cls
-        return cls
-
-    return decorator
-
-def create_model(cfg : "RuntimeConfig") -> BaseModel:
-    return MODELS[cfg.model_type].from_config(cfg)
-
-@register_model("UNet")
+@models.register("UNet")
 class UNet(BaseModel):
     def __init__(self, in_channels=1, num_classes=3):
         super().__init__(in_channels, num_classes)
@@ -302,7 +293,7 @@ class UNet(BaseModel):
             "main": logits
         }
 
-@register_model("AttentionUNet")
+@models.register("AttentionUNet")
 class AttentionUNet(BaseModel):
     def __init__(self, in_channels=1, num_classes=3):
         super().__init__(in_channels, num_classes)
@@ -381,7 +372,7 @@ class AttentionUNet(BaseModel):
             "main": logits
         }
 
-@register_model("UNetPP")
+@models.register("UNetPP")
 class UNetPP(BaseModel):
     def __init__(self, in_channels=1, num_classes=3):
         super().__init__(in_channels, num_classes)

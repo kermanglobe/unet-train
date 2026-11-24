@@ -59,8 +59,20 @@ def val_one_epoch(model : unet.BaseModel, data_loader, loss_function : unet.Base
 
     return val_loss, confusion_matrix
 
-def run_training_session(train_loader, val_loader, device, cfg : RuntimeConfig):
-    model = unet.create_model(cfg).to(device)
+def run_training_session(train_idx, val_idx, device, cfg : RuntimeConfig):
+    train_loader, val_loader = dataset.create_dataloaders(
+                cfg.image_path, cfg.mask_path,
+                train_idx, val_idx,
+                cfg.num_classes, cfg.key_scheme,
+                cfg.train_transforms, cfg.val_transforms,
+                cfg.batch_size, cfg.workers_train, cfg.workers_val,
+                channel_transforms=cfg.channel_transforms,
+                unicode=cfg.unicode)
+
+    model = (unet.models.get(cfg.model_type)
+                        .from_config(cfg)
+                        .to(device)
+    )
     compute_loss = model.build_loss(cfg).to(device)
     loss_cfg = compute_loss.get_config()
 
@@ -115,15 +127,7 @@ def run_train_test_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
     idx = np.arange(num_samples)
     train_idx, val_idx = train_test_split(idx, test_size=0.2, random_state=cfg.random_state)
-
-    train_loader, val_loader = dataset.create_dataloaders(
-        cfg.image_path, cfg.mask_path,
-        train_idx, val_idx,
-        cfg.num_classes, cfg.key_scheme,
-        cfg.batch_size, cfg.workers_train, cfg.workers_val,
-        unicode=cfg.unicode)
-
-    run_training_session(train_loader, val_loader, device, cfg)
+    run_training_session(train_idx, val_idx, device, cfg)
 
 def run_kfold_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
@@ -131,13 +135,7 @@ def run_kfold_loop(cfg : RuntimeConfig, device):
 
     for fold, (train_idx, val_idx) in enumerate(kfold.split(np.arange(num_samples))):
         print(f"Running fold {fold + 1}")
-        train_loader, val_loader = dataset.create_dataloaders(
-        cfg.image_path, cfg.mask_path,
-        train_idx, val_idx,
-        cfg.num_classes, cfg.key_scheme,
-        cfg.batch_size, cfg.workers_train, cfg.workers_val,
-        unicode=cfg.unicode)
-        run_training_session(train_loader, val_loader, device, cfg)
+        run_training_session(train_idx, val_idx, device, cfg)
 
 def normal_run(cfg : RuntimeConfig, device):
     if not cfg.use_kfold:

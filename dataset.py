@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import albumentations as A
 import numpy as np
 import utility
 from albumentations.pytorch import ToTensorV2
@@ -8,10 +7,14 @@ from torch.utils.data import DataLoader, Dataset
 
 
 class OCTDataset(Dataset):
-    def __init__(self, img_dir, mask_dir, num_classes, values_scheme : list, unicode=False, index=None, transform=None):
+    def __init__(self, img_dir, mask_dir, num_classes, values_scheme : list,
+                 unicode=False, index=None, transform=None,
+                 channel_transforms=None):
         self.img_dir = Path(img_dir)
         self.mask_dir = Path(mask_dir)
         self.transform = transform
+        self.channel_transforms = channel_transforms or []
+        self.to_tensor = ToTensorV2(transpose_mask=True)
 
         self.images = np.array(sorted([f.name for f in self.img_dir.iterdir() if f.is_file()]))
         self.masks = np.array(sorted([f.name for f in self.mask_dir.iterdir() if f.is_file()]))
@@ -41,24 +44,19 @@ class OCTDataset(Dataset):
             image = augmented['image']
             mask = augmented['mask']
 
-        return image, mask
+        channels = [image]
+        
+        for fn in self.channel_transforms:
+            extra_ch = fn(image)
+            channels.append(extra_ch)
+        
+        multi_channel_image = np.dstack(channels)
+        converted = self.to_tensor(image=multi_channel_image, mask=mask)
 
-def create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme, unicode=False):
-    train_transform = A.Compose([
-        A.HorizontalFlip(p=0.5),
-        A.OpticalDistortion(distort_limit=(-0.1, 0.1), p=0.5),
-        A.GridDistortion(distort_limit=(-0.4, 0.4), p=0.5),
-        A.RandomBrightnessContrast(brightness_limit=0.1, contrast_limit=0.1, p=0.5),
-        A.RandomGamma(gamma_limit=(80, 120), p=0.5),
-        A.Normalize(mean=0.0, std=1.0, max_pixel_value=255.0),
-        ToTensorV2()
-    ])
-    
-    val_transform = A.Compose([
-        A.Normalize(mean=0.0, std=1.0, max_pixel_value=255.0),
-        ToTensorV2()
-    ])
+        return converted['image'], converted['mask']
 
+def create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme, 
+                    train_transforms, val_transforms, unicode=False, channel_transforms=None):
     train_dataset = OCTDataset(
         image_path,
         mask_path,
@@ -66,7 +64,8 @@ def create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_
         key_scheme,
         index=train_idx,
         unicode=unicode,
-        transform=train_transform
+        transform=train_transforms,
+        channel_transforms=channel_transforms
     )
     
     val_dataset = OCTDataset(
@@ -76,14 +75,18 @@ def create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_
         key_scheme,
         index=val_idx,
         unicode=unicode,
-        transform=val_transform
+        transform=val_transforms,
+        channel_transforms=channel_transforms
     )
 
     return train_dataset, val_dataset
 
-def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme,
-                       batch_size=8, num_workers_train=1, num_workers_val=1, unicode=False):
-    train_dataset, val_dataset = create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme, unicode)
+def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme, 
+                       train_transforms, val_transforms,
+                       batch_size=8, num_workers_train=1, num_workers_val=1, unicode=False, channel_transforms=None):
+    train_dataset, val_dataset = create_datasets(image_path, mask_path, train_idx, val_idx, num_classes, key_scheme,
+                                                 train_transforms, val_transforms,
+                                                 unicode=unicode, channel_transforms=channel_transforms)
 
     train_loader = DataLoader(
         train_dataset, 
@@ -91,7 +94,7 @@ def create_dataloaders(image_path, mask_path, train_idx, val_idx, num_classes, k
         shuffle=True, 
         num_workers=num_workers_train, 
         pin_memory=True, 
-        persistent_workers=True, 
+        persistent_workers=True,
     )
     
     val_loader = DataLoader(
