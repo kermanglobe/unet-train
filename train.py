@@ -76,7 +76,7 @@ def run_training_session(train_idx, val_idx, device, cfg : RuntimeConfig):
     compute_loss = model.build_loss(cfg).to(device)
 
     loss_cfg = compute_loss.get_config()
-    model_cfg = model.get_config()
+    #model_cfg = model.get_config()
 
     optimizer = optim.Adam(
         model.parameters(), 
@@ -121,9 +121,9 @@ def run_training_session(train_idx, val_idx, device, cfg : RuntimeConfig):
         print(f"Epoch {epoch + 1}/{cfg.num_epochs}, Train Loss: {train_loss:.4f}, Val Loss: {val_loss:.4f}, LR: {current_lr:.2e}")
 
     run_savename = f"{cfg.model_type}_{cfg.random_state}"
-    model_utility.save_model(model, cfg.output_path, run_savename, **loss_cfg, **model_cfg)
+    model_utility.save_model(model, cfg.output_path, run_savename, **loss_cfg)
     model_utility.save_report(train_loss_history, val_loss_history, confusion_matrix_history,
-                              cfg.output_path, run_savename, **loss_cfg, **model_cfg)
+                              cfg.output_path, run_savename, **loss_cfg)
 
 def run_train_test_loop(cfg : RuntimeConfig, device):
     num_samples = len([f for f in cfg.image_path.iterdir() if f.is_file()])
