@@ -1,5 +1,6 @@
 import metrics
 import torch
+import torch.fft as fft
 from config import RuntimeConfig
 from registry import Registry
 from torch import nn
@@ -61,6 +62,22 @@ class AttentionUNetGate(nn.Module):
         alpha = self.psi(psi)
 
         return x * alpha
+
+class FourierBlock(nn.Module):
+    def __init__(self, h, w):
+        super().__init__()
+        self.w1 = nn.Parameter(torch.randn(h, w // 2 + 1) / (h + w))
+        self.w2 = nn.Parameter(torch.randn(h, w // 2 + 1) / (h + w))
+        self.b1 = nn.Parameter(torch.zeros(h, w // 2 + 1))
+        self.b2 = nn.Parameter(torch.zeros(h, w // 2 + 1))
+        self.fn = nn.ReLU(inplace=True)
+
+    def forward(self, x):
+        f = fft.rfft2(x, norm='ortho')
+        f = torch.abs(f)
+        f = self.fn(self.w1 * f + self.b1)
+        f = self.w2 * f + self.b2
+        return fft.irfft2(f, norm='ortho').float()
 
 class BaseLoss(nn.Module):
     def __init__(self):
@@ -209,11 +226,12 @@ class UNetPPLoss(BaseLoss):
             self.supervision_weights.mul_(self.beta)
 
 class BaseModel(nn.Module):
-    def __init__(self, in_channels=1, num_classes=3):
+    def __init__(self, in_channels=1, num_classes=3, img_size=(256,512), use_fourier=False):
         super().__init__()
         
         self.in_channels = in_channels
         self.num_classes = num_classes
+        self.fourier = FourierBlock(*img_size) if use_fourier else lambda x: x
 
     @classmethod
     def build_loss(cls, **kwargs) -> BaseLoss:
@@ -223,11 +241,22 @@ class BaseModel(nn.Module):
     def from_config(cls, cfg : "RuntimeConfig") -> "BaseModel":
         raise NotImplementedError
 
+    def get_config(self) -> dict:
+        return {
+            'in_channels': self.in_channels,
+            'num_classes': self.num_classes,
+            'fourier': True
+        }
+
+    def forward(self, x):
+        x = self.fourier(x)
+        return x
+
 @models.register("UNet")
 class UNet(BaseModel):
-    def __init__(self, in_channels=1, num_classes=3):
-        super().__init__(in_channels, num_classes)
-
+    def __init__(self, in_channels=1, num_classes=3, img_size=(256,512), use_fourier=False):
+        super().__init__(in_channels, num_classes, img_size, use_fourier)
+        
         self.enc1 = DoubleConv(in_channels, 64)
         self.enc2 = DoubleConv(64, 128)
         self.enc3 = DoubleConv(128, 256)
@@ -260,10 +289,13 @@ class UNet(BaseModel):
     def from_config(cls, cfg : "RuntimeConfig") -> "UNet":
         return UNet(
             in_channels=cfg.in_channels,
-            num_classes=cfg.num_classes
+            num_classes=cfg.num_classes,
+            use_fourier=cfg.use_fourier
         )
 
     def forward(self, x):
+        x = super().forward(x)
+
         e1 = self.enc1(x)
         e2 = self.enc2(self.pool(e1))
         e3 = self.enc3(self.pool(e2))
@@ -295,8 +327,8 @@ class UNet(BaseModel):
 
 @models.register("AttentionUNet")
 class AttentionUNet(BaseModel):
-    def __init__(self, in_channels=1, num_classes=3):
-        super().__init__(in_channels, num_classes)
+    def __init__(self, in_channels=1, num_classes=3, img_size=(256,512), use_fourier=False):
+        super().__init__(in_channels, num_classes, img_size, use_fourier)
 
         self.enc1 = DoubleConv(in_channels, 64)
         self.enc2 = DoubleConv(64, 128)
@@ -335,10 +367,13 @@ class AttentionUNet(BaseModel):
     def from_config(cls, cfg : "RuntimeConfig") -> "AttentionUNet":
         return AttentionUNet(
             in_channels=cfg.in_channels,
-            num_classes=cfg.num_classes
+            num_classes=cfg.num_classes,
+            use_fourier=cfg.use_fourier
         )
 
     def forward(self, x):
+        x = super().forward(x)
+
         e1 = self.enc1(x)
         e2 = self.enc2(self.pool(e1))
         e3 = self.enc3(self.pool(e2))
@@ -374,8 +409,8 @@ class AttentionUNet(BaseModel):
 
 @models.register("UNetPP")
 class UNetPP(BaseModel):
-    def __init__(self, in_channels=1, num_classes=3):
-        super().__init__(in_channels, num_classes)
+    def __init__(self, in_channels=1, num_classes=3, img_size=(256,512), use_fourier=False):
+        super().__init__(in_channels, num_classes, img_size, use_fourier)
 
         # Backbone
         self.x00 = DoubleConv(in_channels, 64)
@@ -425,10 +460,13 @@ class UNetPP(BaseModel):
     def from_config(cls, cfg : "RuntimeConfig") -> "UNetPP":
         return UNetPP(
             in_channels=cfg.in_channels,
-            num_classes=cfg.num_classes
+            num_classes=cfg.num_classes,
+            use_fourier=cfg.use_fourier
         )
 
     def forward(self, x):
+        x = super().forward(x)
+
         e00 = self.x00(x)
         e10 = self.x10(self.pool(e00))
         e20 = self.x20(self.pool(e10))

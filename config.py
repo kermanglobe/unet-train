@@ -89,6 +89,8 @@ class RuntimeConfig(pydantic.BaseModel):
     img_channels: int = pydantic.Field(default=1, ge=1)
     num_classes: int = pydantic.Field(default=2, ge=2)
 
+    use_fourier: bool = False
+
     kernel_size: pydantic.NonNegativeInt | list[pydantic.NonNegativeInt] = None
     sigma: pydantic.NonNegativeFloat | list[pydantic.NonNegativeFloat] = None
 
